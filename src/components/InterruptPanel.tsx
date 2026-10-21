@@ -22,7 +22,7 @@ export function InterruptPanel() {
           </text>
         )}
       </For>
-      <text fg={getTheme().dim}>{`↑/↓ select · enter confirm · 1-${INTERRUPT_OPTIONS.length} quick · esc cancel`}</text>
+      <text fg={getTheme().dim}>{`↑/↓ select · enter confirm · 1-${INTERRUPT_OPTIONS.length} quick · esc stop now`}</text>
     </>
   )
 }

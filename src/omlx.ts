@@ -182,14 +182,58 @@ export async function listModelStatus(opts: ClientOptions, timeoutMs = 5000): Pr
   }
 }
 
-// POST /v1/models/{id}/load — warm a model into memory (idempotent). Long-running
+export interface LoadResult {
+  ok: boolean
+  status: number
+  message?: string
+}
+
+// Pull a human-readable reason out of an error response. oMLX uses
+// {error:{message}}; anything else falls back to trimmed raw text.
+async function readErrorMessage(res: Response): Promise<string | undefined> {
+  try {
+    const text = await res.text()
+    if (!text) return undefined
+    try {
+      const parsed = JSON.parse(text)
+      const msg = parsed?.error?.message ?? parsed?.message ?? parsed?.detail
+      if (typeof msg === "string" && msg.length > 0) return msg
+    } catch {
+      // Not JSON — use the raw text below.
+    }
+    return text.replace(/\s+/g, " ").trim().slice(0, 400) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+// POST /v1/models/{id}/load — warm a model into memory. Long-running
 // for big models, so callers fire it off and poll status rather than awaiting it.
-export async function loadModel(opts: ClientOptions, id: string): Promise<boolean> {
+// A 507 means the server can't fit the model alongside what's resident;
+// the message usually says to unload another model.
+export async function loadModel(opts: ClientOptions, id: string): Promise<LoadResult> {
   try {
     const res = await guardedFetch(`${opts.baseURL}/models/${encodeURIComponent(id)}/load`, {
       method: "POST",
       headers: { Authorization: `Bearer ${opts.apiKey}` },
       signal: AbortSignal.timeout(30 * 60_000),
+    })
+    if (res.ok) return { ok: true, status: res.status }
+    return { ok: false, status: res.status, message: await readErrorMessage(res) }
+  } catch {
+    return { ok: false, status: 0 }
+  }
+}
+
+// POST /v1/models/{id}/unload — evict a model from memory to make room.
+// This never unpins: a pinned model stays pinned and autoloads again on the
+// next server restart.
+export async function unloadModel(opts: ClientOptions, id: string): Promise<boolean> {
+  try {
+    const res = await guardedFetch(`${opts.baseURL}/models/${encodeURIComponent(id)}/unload`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${opts.apiKey}` },
+      signal: AbortSignal.timeout(60_000),
     })
     return res.ok
   } catch {

@@ -13,7 +13,7 @@ import {
   scanForText,
   sendCanaryProbe,
 } from "./privacyCheck"
-import { listModelStatus, listModels, loadModel, probeCapabilities, streamChat, type ModelInfo } from "./omlx"
+import { health, listModelStatus, listModels, loadModel, probeCapabilities, streamChat, unloadModel, type LoadResult, type ModelInfo } from "./omlx"
 import { CONFIG_DIR, loadConfig, resolveApiKey, saveConfig } from "./config"
 import * as learning from "./learning"
 import { copyToClipboard } from "./clipboard"
@@ -74,6 +74,9 @@ export function App() {
 
   let inputHandle: InputHandle | undefined
   let queued: string | undefined
+  // Bumps on every model selection so an older ensureResident run bails out
+  // instead of unloading a model a newer selection just loaded.
+  let switchGen = 0
   const sentHistory: string[] = []
   let historyIndex = 0
   let navigating = false
@@ -167,23 +170,73 @@ export function App() {
   // Best-effort warm-up so the first real prompt doesn't pay the model-load /
   // cold-prefill cost. Fired in the background; failures are ignored.
   const refreshModelStatus = async () => {
-    const status = await listModelStatus({ baseURL: config.baseURL, apiKey: resolveApiKey() })
+    const client = { baseURL: config.baseURL, apiKey: resolveApiKey() }
+    const [status, h] = await Promise.all([listModelStatus(client), health(client)])
     store.setModelStatus(status)
+    // Re-probe health too: a 503 seen at startup (pinned models preloading)
+    // must not stick as "oMLX loading models…" forever.
+    store.setServerHealth(h)
+  }
+
+  const loadErrorToast = (modelId: string, result: LoadResult) => {
+    const detail = (result.message ?? "").replace(/\s+/g, " ").trim().slice(0, 280)
+    store.showToast(`couldn't load ${modelId}${detail ? ` · ${detail}` : ""}`, "error")
+  }
+
+  // Make sure the selected model is actually resident: load it, and if the
+  // server says it won't fit (HTTP 507), evict the other resident models
+  // first and retry once. Unloading never unpins — a pinned model still
+  // autoloads on the next server restart.
+  const ensureResident = async (modelId: string, gen: number) => {
+    const client = { baseURL: config.baseURL, apiKey: resolveApiKey() }
+    const alive = () => gen === switchGen
+    const status = await listModelStatus(client)
+    if (!alive()) return
+    store.setModelStatus(status)
+    const entry = status.find((s) => s.id === modelId || s.alias === modelId)
+    if (entry?.loaded) return
+    const load = await loadModel(client, modelId)
+    if (!alive()) return
+    if (load.ok) {
+      await refreshModelStatus()
+      return
+    }
+    const noRoom = load.status === 507 || /memory|ceiling|unload|507/i.test(load.message ?? "")
+    if (!noRoom) {
+      loadErrorToast(modelId, load)
+      await refreshModelStatus()
+      return
+    }
+    const others = status.filter((s) => s.loaded && s.id !== modelId)
+    for (const other of others) {
+      store.showToast(`unloading ${other.id} to free memory…`, "info")
+      await unloadModel(client, other.id)
+      if (!alive()) return
+    }
+    const retry = await loadModel(client, modelId)
+    if (!alive()) return
+    if (!retry.ok) loadErrorToast(modelId, retry)
+    await refreshModelStatus()
   }
 
   const warmUp = (modelId: string) => {
     if (config.omlx?.warmModels === false) return
+    const gen = ++switchGen
     store.setModelLoading(true)
     void (async () => {
-      // POST /models/{id}/load is idempotent and returns once the model is
-      // resident (or immediately if it already was).
-      await loadModel({ baseURL: config.baseURL, apiKey: resolveApiKey() }, modelId)
-      await refreshModelStatus()
-      store.setModelLoading(false)
+      try {
+        await ensureResident(modelId, gen)
+      } finally {
+        if (gen === switchGen) store.setModelLoading(false)
+      }
     })()
   }
 
   const applyModel = (model: ModelInfo) => {
+    if (busy()) {
+      store.showToast("busy — switch models when idle", "warn")
+      return
+    }
     store.setModel(model.id)
     store.setModelLimit(model.maxModelLen)
     store.showToast(`model · ${model.id}`)
@@ -296,10 +349,12 @@ export function App() {
   }
 
   // Resolve the esc interrupt chooser: 0 stop now, 1 finish current tool then
-  // stop, 2 continue.
+  // stop, 2 continue. A manual stop discards any queued input so the user
+  // gets a clean prompt instead of the queued text auto-sending afterwards.
   const resolveInterrupt = (choice: number) => {
     store.setInterruptMenu(false)
     if (choice === 0) {
+      queued = undefined
       controller?.abort()
     } else if (choice === 1) {
       requestSoftStop()
@@ -1109,7 +1164,9 @@ export function App() {
     if (store.interruptMenu()) {
       if (key.name === "escape") {
         key.preventDefault()
-        store.setInterruptMenu(false)
+        // A second esc while the chooser is open means "stop now" (same as
+        // pressing 1): abort the turn and return to a clean prompt.
+        resolveInterrupt(0)
       } else if (key.name === "up") {
         key.preventDefault()
         store.moveInterruptIndex(-1)

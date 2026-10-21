@@ -3,6 +3,27 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.17.2] - 2026-10-21
+
+### Fixed
+
+- **Double-esc stops the turn.** Pressing `esc` while the interrupt chooser is
+  open is now "stop now" (exactly what `1` does) instead of dismissing the
+  menu and letting the turn run on. The chooser hint reads `esc stop now`, and
+  stopping this way — or with `1` — also discards any text queued while busy,
+  so you get a clean prompt instead of the queued text auto-sending.
+- **Selecting a model now actually loads it.** If the server refuses with 507
+  (not enough memory — e.g. a pinned model is resident), rokaru automatically
+  unloads the other resident models (with a toast) and retries once, instead
+  of silently keeping the wrong model. Load failures now surface the server's
+  reason. Unloading never unpins, and models that fit together stay co-resident.
+- **Mid-turn model switches are refused** with "busy — switch models when
+  idle" instead of risking the active turn; rapid re-selections can't
+  interleave unload/load sequences.
+- **Sticky "oMLX loading models…" banner fixed.** Server health is re-probed
+  alongside model status, so a 503 seen at startup (pinned models preloading)
+  clears once the server is healthy.
+
 ## [0.17.1] - 2026-10-14
 
 ### Fixed

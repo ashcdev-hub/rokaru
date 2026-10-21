@@ -1,4 +1,4 @@
-import { health, listModelStatus, loadModel, serverOrigin, streamChat, type StreamEvent } from "../src/omlx"
+import { health, listModelStatus, loadModel, serverOrigin, streamChat, unloadModel, type StreamEvent } from "../src/omlx"
 
 let pass = 0
 let fail = 0
@@ -78,11 +78,41 @@ check("origin keeps a bare host", serverOrigin("http://127.0.0.1:8000") === "htt
 // loadModel
 {
   globalThis.fetch = (async () => jsonResponse({ status: "ok" })) as typeof fetch
-  check("loadModel true on 200", (await loadModel(opts, "m")) === true)
+  const r = await loadModel(opts, "m")
+  check("loadModel ok on 200", r.ok === true && r.status === 200 && r.message === undefined)
 }
 {
   globalThis.fetch = (async () => new Response("bad", { status: 500 })) as typeof fetch
-  check("loadModel false on error", (await loadModel(opts, "m")) === false)
+  const r = await loadModel(opts, "m")
+  check("loadModel surfaces plain-text errors", r.ok === false && r.status === 500 && r.message === "bad")
+}
+{
+  globalThis.fetch = (async () =>
+    jsonResponse({ error: { message: "Cannot load m: projected memory exceeds the ceiling. Unload another model." } }, 507)) as typeof fetch
+  const r = await loadModel(opts, "m")
+  check("loadModel surfaces the 507 reason", r.ok === false && r.status === 507 && (r.message ?? "").includes("Unload another model"))
+}
+{
+  globalThis.fetch = (async () => {
+    throw new Error("boom")
+  }) as typeof fetch
+  const r = await loadModel(opts, "m")
+  check("loadModel handles fetch errors", r.ok === false && r.status === 0)
+}
+
+// unloadModel
+{
+  let seen: { url: string; method?: string } | undefined
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen = { url: String(url), method: init?.method }
+    return jsonResponse({ status: "ok" })
+  }) as typeof fetch
+  check("unloadModel true on 200", (await unloadModel(opts, "m")) === true)
+  check("unloadModel posts to /models/{id}/unload", seen?.method === "POST" && (seen?.url ?? "").endsWith("/models/m/unload"))
+}
+{
+  globalThis.fetch = (async () => new Response("bad", { status: 500 })) as typeof fetch
+  check("unloadModel false on error", (await unloadModel(opts, "m")) === false)
 }
 
 // streamChat: progress + content + usage, and the request body flag

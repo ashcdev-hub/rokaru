@@ -30,6 +30,9 @@ coding agent. It reads and edits files, runs commands and plans work.
 
 **Requirements:** macOS on Apple Silicon, [Bun](https://bun.sh), and an
 [oMLX](https://github.com/jundot/omlx) server already running with a model loaded.
+rokaru is tested against oMLX 0.8.x and degrades gracefully on older builds:
+fields and endpoints added in 0.8 are used when present, and the previous
+behaviour is kept when they aren't.
 
 ### Let your agent install it
 
@@ -72,7 +75,7 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 
 | Command | Description |
 | --- | --- |
-| `/model [name]` | Switch model (the list is re-fetched from oMLX). |
+| `/model [name]` | Switch model (the list is re-fetched from oMLX; only chat-capable models are listed). |
 | `/plan` · `/build` | Toggle read-only planning / full editing. |
 | `/image <path>` | Attach an image to your next message. |
 | `/compact` | Summarise the conversation to reclaim context. |
@@ -93,6 +96,15 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 interrupt · `pgup`/`pgdn` scroll · `ctrl+r` reasoning · `ctrl+o` expand tools ·
 `ctrl+y` copy reply · `ctrl+a` copy the whole session · `ctrl+b` sidebar ·
 `ctrl+x` cancel the running tool · `ctrl+p` palette.
+
+## Models
+
+rokaru asks oMLX which models it has and lists only the ones that can serve
+chat (LLMs and VLMs). Aliases and exposed profiles (`model:profile`) are
+resolved to their underlying model when warming it, so the first prompt is
+already loaded. The sidebar shows the connected oMLX version, and the context
+meter follows the model's effective `max_context_window` when the server
+reports one.
 
 ## Optional features
 

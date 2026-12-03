@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { createSignal, onMount, Show } from "solid-js"
 import { getTheme } from "../theme"
-import { listModels, type ModelInfo } from "../omlx"
+import { chatCapableModels, listModels, type ModelInfo } from "../omlx"
 import { friendlyError } from "../errors"
 import { formatCompact } from "../metrics"
 import * as store from "../store"
@@ -17,7 +17,9 @@ export function SwitchModel(props: {
   onMount(() => {
     void (async () => {
       try {
-        const fresh = await listModels({ baseURL: props.baseURL, apiKey: props.apiKey })
+        const fresh = chatCapableModels(
+          await listModels({ baseURL: props.baseURL, apiKey: props.apiKey }),
+        )
         if (fresh.length > 0) {
           setModels(fresh)
           store.setModels(fresh)

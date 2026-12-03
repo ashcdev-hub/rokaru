@@ -13,7 +13,21 @@ import {
   scanForText,
   sendCanaryProbe,
 } from "./privacyCheck"
-import { health, listModelStatus, listModels, loadModel, probeCapabilities, streamChat, unloadModel, type LoadResult, type ModelInfo } from "./omlx"
+import {
+  chatCapableModels,
+  health,
+  listModelStatus,
+  listModels,
+  loadModel,
+  probeCapabilities,
+  residentEvictionIds,
+  resolveResidencyTarget,
+  serverStatus,
+  streamChat,
+  unloadModel,
+  type LoadResult,
+  type ModelInfo,
+} from "./omlx"
 import { CONFIG_DIR, loadConfig, resolveApiKey, saveConfig } from "./config"
 import * as learning from "./learning"
 import { copyToClipboard } from "./clipboard"
@@ -109,14 +123,21 @@ export function App() {
     setLoadError("")
     // Probe health + model residency first; oMLX answers 503 while pinned models
     // preload, which is transient rather than an error.
-    const caps = await probeCapabilities({ baseURL: config.baseURL, apiKey: resolveApiKey() })
+    const client = { baseURL: config.baseURL, apiKey: resolveApiKey() }
+    const [caps, info] = await Promise.all([probeCapabilities(client), serverStatus(client)])
     store.setServerHealth(caps.health)
     store.setModelStatus(caps.models)
     store.setEmbeddingModel(caps.embeddingModel)
+    store.setOmlxVersion(info.version)
     try {
-      const models = await listModels({ baseURL: config.baseURL, apiKey: resolveApiKey() })
+      const all = await listModels(client)
+      const models = chatCapableModels(all)
       if (models.length === 0) {
-        setLoadError("oMLX returned no models. Load a model in oMLX, then press r to retry.")
+        setLoadError(
+          all.length > 0
+            ? "oMLX has no chat-capable models installed. Load an LLM or VLM in oMLX, then press r to retry."
+            : "oMLX returned no models. Load a model in oMLX, then press r to retry.",
+        )
         setPhase("error")
         return
       }
@@ -183,6 +204,26 @@ export function App() {
     store.showToast(`couldn't load ${modelId}${detail ? ` · ${detail}` : ""}`, "error")
   }
 
+  // oMLX 0.8.x frees memory asynchronously after an unload (HTTP 202) while
+  // active streams drain. Poll until the physical model is actually gone so
+  // the follow-up load doesn't race the free and hit 507/409.
+  const waitForUnload = async (
+    client: { baseURL: string; apiKey: string },
+    id: string,
+    alive: () => boolean,
+    timeoutMs = 30_000,
+  ) => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const status = await listModelStatus(client)
+      if (!alive()) return
+      const stillLoaded = status.some((s) => (s.sourceModelId ?? s.id) === id && s.loaded)
+      store.setModelStatus(status)
+      if (!stillLoaded) return
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+
   // Make sure the selected model is actually resident: load it, and if the
   // server says it won't fit (HTTP 507), evict the other resident models
   // first and retry once. Unloading never unpins — a pinned model still
@@ -193,9 +234,11 @@ export function App() {
     const status = await listModelStatus(client)
     if (!alive()) return
     store.setModelStatus(status)
-    const entry = status.find((s) => s.id === modelId || s.alias === modelId)
-    if (entry?.loaded) return
-    const load = await loadModel(client, modelId)
+    // Resolve aliases/exposed profiles to the physical id that /load keys on,
+    // and never try to warm virtual entries (non-chat models, tier aliases).
+    const target = resolveResidencyTarget(status, modelId)
+    if (target.virtual || target.loaded) return
+    const load = await loadModel(client, target.id)
     if (!alive()) return
     if (load.ok) {
       await refreshModelStatus()
@@ -207,13 +250,13 @@ export function App() {
       await refreshModelStatus()
       return
     }
-    const others = status.filter((s) => s.loaded && s.id !== modelId)
-    for (const other of others) {
-      store.showToast(`unloading ${other.id} to free memory…`, "info")
-      await unloadModel(client, other.id)
+    for (const id of residentEvictionIds(status, modelId)) {
+      store.showToast(`unloading ${id} to free memory…`, "info")
+      const result = await unloadModel(client, id)
       if (!alive()) return
+      if (result.queued) await waitForUnload(client, id, alive)
     }
-    const retry = await loadModel(client, modelId)
+    const retry = await loadModel(client, target.id)
     if (!alive()) return
     if (!retry.ok) loadErrorToast(modelId, retry)
     await refreshModelStatus()
@@ -238,7 +281,8 @@ export function App() {
       return
     }
     store.setModel(model.id)
-    store.setModelLimit(model.maxModelLen)
+    const entry = store.modelStatus().find((s) => s.id === model.id || s.alias === model.id)
+    store.setModelLimit(entry?.maxContextWindow ?? model.maxModelLen)
     store.showToast(`model · ${model.id}`)
     warmUp(model.id)
   }

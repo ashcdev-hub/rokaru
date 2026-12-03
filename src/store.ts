@@ -114,6 +114,7 @@ export const [prefill, setPrefill] = createSignal<PrefillState | undefined>(unde
 export const [modelStatus, setModelStatus] = createSignal<ModelStatus[]>([])
 export const [modelLoading, setModelLoading] = createSignal(false)
 export const [serverHealth, setServerHealth] = createSignal<HealthInfo | undefined>(undefined)
+export const [omlxVersion, setOmlxVersion] = createSignal<string | undefined>(undefined)
 export const [embeddingModel, setEmbeddingModel] = createSignal<string | undefined>(undefined)
 // Set false if the server rejects return_progress, so we stop asking.
 export const [prefillSupported, setPrefillSupported] = createSignal(true)

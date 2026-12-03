@@ -1,4 +1,17 @@
-import { health, listModelStatus, loadModel, serverOrigin, streamChat, unloadModel, type StreamEvent } from "../src/omlx"
+import {
+  chatCapableModels,
+  health,
+  listModelStatus,
+  listModels,
+  loadModel,
+  residentEvictionIds,
+  resolveResidencyTarget,
+  serverOrigin,
+  serverStatus,
+  streamChat,
+  unloadModel,
+  type StreamEvent,
+} from "../src/omlx"
 
 let pass = 0
 let fail = 0
@@ -49,16 +62,93 @@ check("origin keeps a bare host", serverOrigin("http://127.0.0.1:8000") === "htt
   check("health handles errors", h.ok === false && h.status === 0)
 }
 
+// listModels
+{
+  globalThis.fetch = (async () =>
+    jsonResponse({
+      data: [
+        { id: "chat", max_model_len: 32768, model_type: "llm" },
+        { id: "embed", max_model_len: 8192, model_type: "embedding" },
+        { id: "plain" },
+      ],
+    })) as typeof fetch
+  const m = await listModels(opts)
+  check("models maps model_type", m[0]?.modelType === "llm" && m[1]?.modelType === "embedding")
+  check("models keeps max_model_len", m[0]?.maxModelLen === 32768)
+  check("models leaves untyped models undefined", m[2]?.modelType === undefined)
+}
+
+// chatCapableModels
+{
+  const typed = [
+    { id: "chat", maxModelLen: 1, modelType: "llm" },
+    { id: "vision", maxModelLen: 1, modelType: "vlm" },
+    { id: "embed", maxModelLen: 1, modelType: "embedding" },
+    { id: "rerank", maxModelLen: 1, modelType: "reranker" },
+  ]
+  const kept = chatCapableModels(typed).map((m) => m.id)
+  check("chat models keep llm + vlm", kept.join(",") === "chat,vision")
+  const untyped = [{ id: "a", maxModelLen: 1 }, { id: "b", maxModelLen: 1 }]
+  check("untyped servers pass through", chatCapableModels(untyped).length === 2)
+}
+
 // listModelStatus
 {
   globalThis.fetch = (async () =>
     jsonResponse({
       models: [
-        { id: "a", loaded: true, is_loading: false, pinned: true, actual_size: 123, model_type: "llm", thinking_default: true },
+        {
+          id: "a",
+          loaded: true,
+          is_loading: false,
+          pinned: true,
+          actual_size: 123,
+          model_type: "llm",
+          thinking_default: true,
+          max_context_window: 65536,
+          max_tokens: 8192,
+          reasoning_levels: ["off", "low", "high"],
+        },
       ],
     })) as typeof fetch
   const s = await listModelStatus(opts)
   check("status maps fields", s[0]?.id === "a" && s[0].loaded && s[0].pinned && s[0].thinkingDefault === true)
+  check(
+    "status maps 0.8 fields",
+    s[0]?.maxContextWindow === 65536 &&
+      s[0]?.maxTokens === 8192 &&
+      s[0]?.reasoningLevels?.join(",") === "off,low,high",
+  )
+}
+
+// resolve a profile/alias to its physical id and its residency
+{
+  const status = [
+    { id: "base", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", alias: "friendly", thinkingDefault: null },
+    { id: "base:fast", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", sourceModelId: "base", thinkingDefault: null },
+  ]
+  const byAlias = resolveResidencyTarget(status, "friendly")
+  check("alias resolves to physical id", byAlias.id === "base" && byAlias.loaded && !byAlias.virtual)
+  const byProfile = resolveResidencyTarget(status, "base:fast")
+  check("profile resolves to source id", byProfile.id === "base" && byProfile.loaded)
+  const missing = resolveResidencyTarget(status, "claude-opus")
+  check("unknown ids are virtual", missing.virtual === true)
+  const evict = residentEvictionIds(status, "friendly")
+  check("eviction skips the target and dedupes profiles", evict.length === 0)
+  const other = [...status, { id: "other", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", thinkingDefault: null }]
+  check("eviction lists other physical models", residentEvictionIds(other, "friendly").join(",") === "other")
+}
+
+// serverStatus
+{
+  globalThis.fetch = (async () => jsonResponse({ version: "0.8.4", loaded_models: ["m"] })) as typeof fetch
+  const s = await serverStatus(opts)
+  check("serverStatus reads version", s.version === "0.8.4" && s.loadedModels.join(",") === "m")
+}
+{
+  globalThis.fetch = (async () => new Response("nope", { status: 500 })) as typeof fetch
+  const s = await serverStatus(opts)
+  check("serverStatus tolerates errors", s.version === undefined && s.loadedModels.length === 0)
 }
 {
   globalThis.fetch = (async () => jsonResponse({ data: [{ id: "b", model_type: "embedding" }] })) as typeof fetch
@@ -107,12 +197,19 @@ check("origin keeps a bare host", serverOrigin("http://127.0.0.1:8000") === "htt
     seen = { url: String(url), method: init?.method }
     return jsonResponse({ status: "ok" })
   }) as typeof fetch
-  check("unloadModel true on 200", (await unloadModel(opts, "m")) === true)
+  const r = await unloadModel(opts, "m")
+  check("unloadModel ok on 200", r.ok === true && r.status === 200 && r.queued === false)
   check("unloadModel posts to /models/{id}/unload", seen?.method === "POST" && (seen?.url ?? "").endsWith("/models/m/unload"))
 }
 {
+  globalThis.fetch = (async () => jsonResponse({ status: "unloading" }, 202)) as typeof fetch
+  const r = await unloadModel(opts, "m")
+  check("unloadModel reports queued 202", r.ok === true && r.status === 202 && r.queued === true)
+}
+{
   globalThis.fetch = (async () => new Response("bad", { status: 500 })) as typeof fetch
-  check("unloadModel false on error", (await unloadModel(opts, "m")) === false)
+  const r = await unloadModel(opts, "m")
+  check("unloadModel false on error", r.ok === false && r.queued === false)
 }
 
 // streamChat: progress + content + usage, and the request body flag

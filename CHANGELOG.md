@@ -3,6 +3,34 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.18.0] - 2026-12-03
+
+### Added
+
+- **oMLX 0.8.x compatibility.** The model picker now lists only chat-capable
+  models (LLMs and VLMs), so embedding, reranker, decision, audio and markitdown
+  entries can't be selected and then rejected by the chat endpoint. Older
+  servers that don't report model types keep their previous full list.
+- **Alias/profile-aware warm-up.** Display names (aliases) and exposed profiles
+  (`model:profile`) are resolved to their physical model before load/unload, so
+  warming a renamed or profiled model no longer 404s. Virtual entries (tier
+  aliases and non-chat models) are skipped.
+- **Connected oMLX version** is shown in the sidebar, read from `/api/status`.
+
+### Changed
+
+- **Context limit uses the effective window.** When oMLX reports
+  `max_context_window`, rokaru uses it (falling back to `max_model_len`), so the
+  context meter matches what the server will actually serve.
+
+### Fixed
+
+- **Switching to a large model no longer races the unload.** oMLX 0.8.x can
+  return `202` and free memory asynchronously; rokaru now waits for the evicted
+  model to actually leave memory before retrying the load.
+- **Evictions are deduplicated.** A model and its exposed profiles are unloaded
+  once, and non-chat/virtual entries are never unloaded.
+
 ## [0.17.2] - 2026-10-21
 
 ### Fixed

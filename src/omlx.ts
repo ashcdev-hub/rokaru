@@ -76,6 +76,9 @@ export interface ClientOptions {
 export interface ModelInfo {
   id: string
   maxModelLen: number
+  // oMLX 0.8.x reports the model kind (llm, vlm, embedding, reranker, ...).
+  // Older servers omit it, so it stays optional.
+  modelType?: string
 }
 
 // A model's residency/settings from GET /v1/models/status.
@@ -88,6 +91,22 @@ export interface ModelStatus {
   modelType: string
   alias?: string
   thinkingDefault: boolean | null
+  // Effective context window oMLX will actually serve (preferred over the
+  // /v1/models max_model_len when present).
+  maxContextWindow?: number
+  // Per-model effective generation cap, when configured server-side.
+  maxTokens?: number
+  // Reasoning stops this model accepts ("off", "low", ...). Unused by P0 but
+  // parsed so later features can read it without another shape change.
+  reasoningLevels?: string[]
+  // Exposed profiles share a physical model; this points at it.
+  sourceModelId?: string
+}
+
+// Version and lightweight state from GET /api/status (server root).
+export interface ServerStatus {
+  version?: string
+  loadedModels: string[]
 }
 
 export interface HealthInfo {
@@ -123,11 +142,73 @@ export async function listModels(opts: ClientOptions): Promise<ModelInfo[]> {
     headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
   })
   if (!res.ok) throw new Error(`oMLX /models returned HTTP ${res.status}`)
-  const body = (await res.json()) as { data?: Array<{ id: string; max_model_len?: number }> }
+  const body = (await res.json()) as {
+    data?: Array<{ id: string; max_model_len?: number; model_type?: string }>
+  }
   return (body.data ?? []).map((m) => ({
     id: m.id,
     maxModelLen: typeof m.max_model_len === "number" ? m.max_model_len : 0,
+    modelType: typeof m.model_type === "string" ? m.model_type : undefined,
   }))
+}
+
+// oMLX 0.8.x can serve chat from LLMs and VLMs; everything else (embedding,
+// reranker, decision, audio, markitdown) has its own endpoint and would fail
+// here. An empty/unknown type is treated as chat-capable so older servers,
+// which don't report model_type, keep working unchanged.
+const CHAT_MODEL_TYPES = new Set(["llm", "vlm"])
+
+export function isChatCapableType(type: string | undefined): boolean {
+  if (!type) return true
+  return CHAT_MODEL_TYPES.has(type.toLowerCase())
+}
+
+// Filter /v1/models down to chat-capable entries. If no entry carries a type
+// (pre-0.8 oMLX), return the list untouched rather than hiding everything.
+export function chatCapableModels(models: ModelInfo[]): ModelInfo[] {
+  if (!models.some((m) => typeof m.modelType === "string" && m.modelType.length > 0)) {
+    return models
+  }
+  return models.filter((m) => isChatCapableType(m.modelType))
+}
+
+// Resolve a display id (alias/profile) from /v1/models to the physical model id
+// that /load and /unload key on. `virtual` marks entries that cannot be warmed:
+// non-chat models and unknown ids such as Claude tier aliases.
+export interface ResidencyTarget {
+  id: string
+  loaded: boolean
+  virtual: boolean
+}
+
+export function resolveResidencyTarget(status: ModelStatus[], modelId: string): ResidencyTarget {
+  // No status data (older server or transient failure): fall back to the id
+  // as-is so best-effort warm-up still happens.
+  if (status.length === 0) return { id: modelId, loaded: false, virtual: false }
+  const entry =
+    status.find((s) => s.id === modelId) ?? status.find((s) => s.alias === modelId)
+  if (!entry) return { id: modelId, loaded: false, virtual: true }
+  return {
+    id: entry.sourceModelId ?? entry.id,
+    loaded: entry.loaded,
+    virtual: !isChatCapableType(entry.modelType),
+  }
+}
+
+// Physical ids of loaded chat models to evict before loading `keepModelId`.
+// Deduped because an exposed profile and its source share residency.
+export function residentEvictionIds(status: ModelStatus[], keepModelId: string): string[] {
+  const keep = resolveResidencyTarget(status, keepModelId).id
+  const seen = new Set<string>()
+  const ids: string[] = []
+  for (const s of status) {
+    if (!s.loaded || !isChatCapableType(s.modelType)) continue
+    const physical = s.sourceModelId ?? s.id
+    if (physical === keep || seen.has(physical)) continue
+    seen.add(physical)
+    ids.push(physical)
+  }
+  return ids
 }
 
 // GET /health — 200 healthy, 503 while (pinned) models preload. Never throws.
@@ -150,6 +231,27 @@ export async function health(opts: ClientOptions, timeoutMs = 4000): Promise<Hea
     return { ok: res.ok, loading: false, status: res.status }
   } catch (err) {
     return { ok: false, loading: false, status: 0, detail: (err as Error).message }
+  }
+}
+
+// GET /api/status (server root) — version and loaded models. Best-effort:
+// older builds or an auth failure just yield an empty result.
+export async function serverStatus(opts: ClientOptions, timeoutMs = 3000): Promise<ServerStatus> {
+  try {
+    const res = await guardedFetch(`${serverOrigin(opts.baseURL)}/api/status`, {
+      headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!res.ok) return { loadedModels: [] }
+    const body = (await res.json()) as { version?: unknown; loaded_models?: unknown }
+    return {
+      version: typeof body?.version === "string" ? body.version : undefined,
+      loadedModels: Array.isArray(body?.loaded_models)
+        ? body.loaded_models.map((m) => String(m))
+        : [],
+    }
+  } catch {
+    return { loadedModels: [] }
   }
 }
 
@@ -176,6 +278,13 @@ export async function listModelStatus(opts: ClientOptions, timeoutMs = 5000): Pr
       modelType: String(m?.model_type ?? ""),
       alias: typeof m?.model_alias === "string" ? m.model_alias : undefined,
       thinkingDefault: typeof m?.thinking_default === "boolean" ? m.thinking_default : null,
+      maxContextWindow:
+        typeof m?.max_context_window === "number" ? m.max_context_window : undefined,
+      maxTokens: typeof m?.max_tokens === "number" ? m.max_tokens : undefined,
+      reasoningLevels: Array.isArray(m?.reasoning_levels)
+        ? m.reasoning_levels.filter((r: unknown): r is string => typeof r === "string")
+        : undefined,
+      sourceModelId: typeof m?.source_model_id === "string" ? m.source_model_id : undefined,
     }))
   } catch {
     return []
@@ -225,19 +334,27 @@ export async function loadModel(opts: ClientOptions, id: string): Promise<LoadRe
   }
 }
 
+export interface UnloadResult {
+  ok: boolean
+  status: number
+  // 0.8.x returns 202 when the model is queued for unload behind active
+  // streams; memory frees asynchronously, so callers should poll status.
+  queued: boolean
+}
+
 // POST /v1/models/{id}/unload — evict a model from memory to make room.
 // This never unpins: a pinned model stays pinned and autoloads again on the
 // next server restart.
-export async function unloadModel(opts: ClientOptions, id: string): Promise<boolean> {
+export async function unloadModel(opts: ClientOptions, id: string): Promise<UnloadResult> {
   try {
     const res = await guardedFetch(`${opts.baseURL}/models/${encodeURIComponent(id)}/unload`, {
       method: "POST",
       headers: { Authorization: `Bearer ${opts.apiKey}` },
       signal: AbortSignal.timeout(60_000),
     })
-    return res.ok
+    return { ok: res.ok, status: res.status, queued: res.status === 202 }
   } catch {
-    return false
+    return { ok: false, status: 0, queued: false }
   }
 }
 

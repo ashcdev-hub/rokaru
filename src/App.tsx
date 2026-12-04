@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { createSignal, onMount, Show, createEffect } from "solid-js"
 import { useKeyboard, useRenderer, useSelectionHandler, useTerminalDimensions } from "@opentui/solid"
-import { runTurn, compactHistory, resetHistory, retryLastTurn, requestSoftStop, type TurnOptions } from "./agent"
+import { runTurn, compactHistory, resetHistory, replaceHistory, retryLastTurn, requestSoftStop, snapshotHistory, type TurnOptions } from "./agent"
 import { clearProxyEnv } from "./guard"
 import { installLifecycle, secureExit } from "./lifecycle"
 import { isOmlxServerRunning, purgeOmlxSessionCache } from "./omlxCache"
@@ -55,6 +55,18 @@ import { CommandPalette, filterPaletteActions, type PaletteAction } from "./comp
 import { McpPanel } from "./components/McpPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
+import { SessionsPanel } from "./components/SessionsPanel"
+import {
+  deleteSession,
+  flushSession,
+  listSessions,
+  loadSession,
+  newSessionId,
+  pruneSessions,
+  setFlushHook,
+  writeSession,
+  type SessionSnapshot,
+} from "./sessions"
 import {
   scrollTranscriptBy,
   scrollTranscriptPage,
@@ -153,9 +165,86 @@ export function App() {
     }
   }
 
+  let lastSavedSignature = ""
+  let saveErrorShown = false
+
+  const persistSession = (options: { silent?: boolean } = {}) => {
+    if (!config.sessions.persist) return
+    const msgs = store.messages()
+    if (msgs.length === 0) return
+    const id = store.sessionId() || newSessionId()
+    if (!store.sessionId()) store.setSessionId(id)
+    const history = snapshotHistory()
+    const last = msgs[msgs.length - 1]
+    const lastHistory = history[history.length - 1]
+    const lastHistorySize =
+      typeof lastHistory?.content === "string"
+        ? lastHistory.content.length
+        : Array.isArray(lastHistory?.content)
+          ? JSON.stringify(lastHistory.content).length
+          : 0
+    const signature = [
+      id,
+      msgs.length,
+      last?.id ?? "",
+      last?.parts
+        .map((part) => (part.kind === "tool" ? part.args.length + part.result.length : part.text.length))
+        .join(",") ?? "",
+      history.length,
+      lastHistory?.role ?? "",
+      lastHistorySize,
+      store.mode(),
+      store.provider(),
+      store.model(),
+      store.modelLimit(),
+    ].join("|")
+    if (signature === lastSavedSignature) return
+    try {
+      const meta = writeSession({
+        config: config.sessions,
+        workspace,
+        id,
+        title: store.sessionTitle() || undefined,
+        mode: store.mode(),
+        provider: store.provider(),
+        model: store.model(),
+        modelLimit: store.modelLimit(),
+        history,
+        messages: msgs,
+        metrics: store.metrics(),
+        contextPercent: store.contextPercent(),
+        promptTokens: store.promptTokens(),
+        sessionStartedAt: store.sessionStartedAt() || Date.now(),
+        todos: store.todos(),
+        appVersion: VERSION,
+      })
+      if (!meta) return
+      lastSavedSignature = signature
+      saveErrorShown = false
+      store.setSessionTitle(meta.title)
+    } catch (err) {
+      if (!options.silent && !saveErrorShown) {
+        saveErrorShown = true
+        store.showToast(`session save failed: ${(err as Error).message}`, "error")
+      }
+    }
+  }
+
   onMount(() => {
     installLifecycle(renderer)
+    const session = newSessionId()
+    store.setSessionId(session)
+    store.setProvider("omlx")
     store.setSessionStartedAt(Date.now())
+    store.setSessionPersist(config.sessions.persist)
+    setFlushHook(() => persistSession({ silent: true }))
+    if (config.sessions.persist) {
+      try {
+        pruneSessions(config.sessions, workspace, { keepId: session })
+      } catch {
+        // retention is best effort; never block launch on it
+      }
+    }
     store.setCommandRunner((text) => submit(text))
     store.setWorkspace(workspace)
     learning.configure({
@@ -320,15 +409,16 @@ export function App() {
         "  /good | /bad     label the last turn to train the scoreboard",
         "  /allow-all      auto-approve all tool calls for this session (toggle)",
         "  /find <text>    search the conversation",
-        "  /clear          clear the conversation",
-        "  /new            start a new conversation",
+        "  /sessions       resume a saved session in this directory",
+        "  /clear          start a new session (keeps the old one on disk)",
+        "  /new            start a new session (keeps the old one on disk)",
         "  /help           show this list",
         "  /mcp            enable/disable MCP servers (all or each)",
         "  /skills         list available skills",
         "  /purge-cache    delete oMLX session KV-cache (server must be stopped)",
         "  /privacy-check  send a canary request and scan oMLX for leaked session data",
         "  /themes         switch colour theme",
-        "  /exit           quit (/quit works too)",
+        "  /exit           quit (saves the session; /quit works too)",
         "",
         "keys:  enter send · shift+enter newline · tab plan/build · esc interrupt",
         "       pgup/pgdn · shift+↑↓ scroll transcript · home/end top/bottom",
@@ -359,20 +449,146 @@ export function App() {
   }
 
   const newConversation = (message: string) => {
+    flushSession()
     store.resetSession()
     resetHistory()
+    inputHandle?.clear()
+    store.setInputValue("")
+    sentHistory.length = 0
+    historyIndex = 0
+    navigating = false
+    lastRecalled = ""
+    store.setSessionId(newSessionId())
+    store.setSessionStartedAt(Date.now())
+    lastSavedSignature = ""
+    saveErrorShown = false
     store.showToast(message)
   }
 
-  // /clear and /new wipe the whole (unrecoverable) session, so gate them.
-  const confirmNewConversation = () => {
-    void store
-      .requestConfirm("Start a new conversation? This wipes the current session (RAM-only, unrecoverable).", "clear session")
-      .then((ok) => {
-        if (ok) newConversation("conversation cleared")
-      })
+  const refreshSessions = () => {
+    try {
+      const list = listSessions(config.sessions, workspace)
+      store.setSessionsList(
+        list.map((meta) => ({
+          id: meta.id,
+          title: meta.title,
+          updatedAt: meta.updatedAt,
+          messageCount: meta.messageCount,
+          model: meta.model,
+          mode: meta.mode,
+        })),
+      )
+      store.setSessionsIndex((index) => Math.min(index, Math.max(0, list.length - 1)))
+      return list
+    } catch (err) {
+      store.setSessionsList([])
+      store.showToast(`could not list sessions: ${(err as Error).message}`, "error")
+      return []
+    }
   }
 
+  const openSessions = () => {
+    if (busy()) {
+      store.showToast("busy — try /sessions when idle", "warn")
+      return
+    }
+    if (!config.sessions.persist) {
+      store.showToast("sessions are off (sessions.persist = false)", "info")
+      return
+    }
+    refreshSessions()
+    store.setSessionsDelete(undefined)
+    store.setSessionsPanel(true)
+  }
+
+  const resumeSession = (id: string) => {
+    if (busy()) {
+      store.showToast("busy — try /sessions when idle", "warn")
+      return
+    }
+    let snapshot: SessionSnapshot
+    try {
+      snapshot = loadSession(config.sessions, workspace, id)
+    } catch (err) {
+      store.showToast(`could not open session: ${(err as Error).message}`, "error")
+      return
+    }
+    if (id === store.sessionId() && store.messages().length > 0) {
+      store.setSessionsPanel(false)
+      store.showToast("already in that session", "info")
+      return
+    }
+    flushSession()
+    store.resetSession()
+    inputHandle?.clear()
+    store.setInputValue("")
+    sentHistory.length = 0
+    historyIndex = 0
+    navigating = false
+    lastRecalled = ""
+    replaceHistory(snapshot.history)
+    store.setMessages(snapshot.messages)
+    store.adoptIdSeq(snapshot.messages)
+    store.setMode(snapshot.mode)
+    const provider = snapshot.provider || "omlx"
+    store.setProvider(provider)
+    store.setSessionId(snapshot.id)
+    store.setSessionTitle(snapshot.title)
+    store.setSessionStartedAt(Date.now())
+    store.setPromptTokens(snapshot.promptTokens)
+    store.setContextPercent(snapshot.contextPercent)
+    store.setMetrics(snapshot.metrics)
+    store.setTodos(snapshot.todos)
+
+    let unavailable = ""
+    if (provider === "omlx" && snapshot.model.length > 0) {
+      const statusEntry = store
+        .modelStatus()
+        .find((entry) => entry.id === snapshot.model || entry.alias === snapshot.model)
+      const modelId = statusEntry?.sourceModelId ?? statusEntry?.id ?? snapshot.model
+      const available = store.models().find((entry) => entry.id === modelId)
+      if (available) {
+        store.setModel(available.id)
+        store.setModelLimit(statusEntry?.maxContextWindow ?? available.maxModelLen)
+        warmUp(available.id)
+      } else if (store.model().length === 0) {
+        store.setModel(snapshot.model)
+        store.setModelLimit(snapshot.modelLimit)
+      } else {
+        unavailable = ` · ${snapshot.model} unavailable`
+      }
+    } else if (snapshot.model.length > 0) {
+      store.setModel(snapshot.model)
+      store.setModelLimit(snapshot.modelLimit)
+    }
+
+    lastSavedSignature = ""
+    saveErrorShown = false
+    store.setSessionsPanel(false)
+    store.showToast(`resumed · ${snapshot.title}${unavailable}`, unavailable ? "warn" : "success")
+  }
+
+  const deleteSessionById = (id: string) => {
+    const item = store.sessionsList().find((entry) => entry.id === id)
+    if (!item) return
+    if (item.id === store.sessionId()) {
+      store.setSessionsDelete(undefined)
+      store.showToast("cannot delete the session currently open", "warn")
+      return
+    }
+    try {
+      deleteSession(config.sessions, workspace, item.id)
+      store.setSessionsDelete(undefined)
+      refreshSessions()
+      store.showToast(`deleted · ${item.title}`, "info")
+    } catch (err) {
+      store.setSessionsDelete(undefined)
+      store.showToast(`could not delete session: ${(err as Error).message}`, "error")
+    }
+  }
+
+  // /clear and /new keep the current snapshot on disk and start fresh; nothing
+  // is destroyed, so no confirmation is needed.
   const openChanges = () => {
     store.setChangesList(sessionChanges().map((change) => ({ path: change.path, edits: change.edits })))
     store.setChangesIndex(0)
@@ -389,6 +605,7 @@ export function App() {
     controller = new AbortController()
     void retryLastTurn(options(controller.signal)).finally(() => {
       controller = undefined
+      persistSession()
     })
   }
 
@@ -571,6 +788,10 @@ export function App() {
         return
       }
       case "privacy-check": {
+        if (store.provider() !== "omlx") {
+          store.showToast("privacy-check only applies to a local oMLX model", "warn")
+          return
+        }
         if (busy()) {
           store.showToast("busy — try /privacy-check when idle", "warn")
           return
@@ -634,9 +855,12 @@ export function App() {
         retry()
         return
       }
+      case "sessions":
+        openSessions()
+        return
       case "clear":
       case "new":
-        confirmNewConversation()
+        newConversation("new session — /sessions to resume")
         return
       case "compact": {
         if (busy()) {
@@ -650,6 +874,7 @@ export function App() {
         void compactHistory(options(controller.signal)).finally(() => {
           store.setStatus("idle")
           store.setStatusDetail("")
+          persistSession()
         })
         return
       }
@@ -773,6 +998,15 @@ export function App() {
       },
     },
     {
+      label: "sessions this directory",
+      description: "resume a saved session snapshot",
+      category: "session",
+      run: () => {
+        store.setPalette(false)
+        openSessions()
+      },
+    },
+    {
       label: "changes this session",
       description: "review and revert edited files",
       category: "session",
@@ -783,7 +1017,7 @@ export function App() {
     },
     {
       label: "quit",
-      description: "exit rokaru (wipes the session)",
+      description: "exit rokaru (saves the session)",
       category: "session",
       run: () => secureExit(renderer, 130),
     },
@@ -917,6 +1151,7 @@ export function App() {
     controller = new AbortController()
     void runTurn({ ...options(controller.signal), attachments }, text).finally(() => {
       controller = undefined
+      persistSession()
       const category = learning.lastCategory()
       if (category && !suggestedCategories.has(category)) {
         const pick = learning.suggestion(category)
@@ -1098,6 +1333,50 @@ export function App() {
         key.preventDefault()
         store.setPaletteQuery(store.paletteQuery() + (key.name === "space" ? " " : (key.name ?? "")))
         store.setPaletteIndex(0)
+      }
+      return
+    }
+
+    if (store.sessionsPanel()) {
+      if (key.ctrl || key.meta) return
+      const deleting = store.sessionsDelete()
+      if (deleting) {
+        if (key.name === "y") {
+          key.preventDefault()
+          deleteSessionById(deleting.id)
+        } else if (key.name === "n" || key.name === "escape") {
+          key.preventDefault()
+          store.setSessionsDelete(undefined)
+        }
+        return
+      }
+      const list = store.sessionsList()
+      if (key.name === "escape") {
+        key.preventDefault()
+        store.setSessionsPanel(false)
+      } else if (key.name === "up") {
+        key.preventDefault()
+        store.setSessionsIndex(Math.max(0, store.sessionsIndex() - 1))
+      } else if (key.name === "down") {
+        key.preventDefault()
+        store.setSessionsIndex(Math.min(Math.max(0, list.length - 1), store.sessionsIndex() + 1))
+      } else if (key.name === "return" || key.name === "enter") {
+        key.preventDefault()
+        const item = list[store.sessionsIndex()]
+        if (item) resumeSession(item.id)
+      } else if (key.name === "n") {
+        key.preventDefault()
+        store.setSessionsPanel(false)
+        newConversation("new session — /sessions to resume")
+      } else if (key.name === "d") {
+        key.preventDefault()
+        const item = list[store.sessionsIndex()]
+        if (!item) return
+        if (item.id === store.sessionId()) {
+          store.showToast("cannot delete the session currently open", "warn")
+          return
+        }
+        store.setSessionsDelete({ id: item.id, title: item.title })
       }
       return
     }
@@ -1451,7 +1730,10 @@ export function App() {
             when={store.palette()}
             fallback={
               <Show
-                when={store.mcpPanel()}
+                when={store.sessionsPanel()}
+                fallback={
+                  <Show
+                    when={store.mcpPanel()}
                 fallback={
                   <Show
                     when={store.skillPanel()}
@@ -1483,6 +1765,10 @@ export function App() {
                 }
               >
                 <McpPanel servers={store.mcpServers()} />
+              </Show>
+                }
+              >
+                <SessionsPanel />
               </Show>
             }
           >

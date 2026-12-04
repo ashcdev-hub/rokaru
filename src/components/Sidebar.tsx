@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { useTimeline } from "@opentui/solid"
 import { getTheme, sg } from "../theme"
-import { contextPercent, gitBranch, mcpServers, metrics, model, modelLimit, modelLoading, modelStatus, omlxVersion, promptTokens, reduceMotion, serverHealth, sessionStartedAt, todos } from "../store"
+import { contextPercent, gitBranch, mcpServers, metrics, model, modelLimit, modelLoading, modelStatus, omlxVersion, promptTokens, reduceMotion, serverHealth, sessionPersist, sessionStartedAt, sessionTitle, todos } from "../store"
 import { formatCompact, formatInt, formatRate, formatSeconds } from "../metrics"
 import { contextColour } from "../gradient"
 import { VERSION } from "../version"
@@ -169,7 +169,10 @@ export function Sidebar(props: { width?: number }) {
         </span>
         <span {...sg(getTheme().dim)}>{` v${VERSION}`}</span>
       </text>
-      <text fg={getTheme().dim}>private session</text>
+      <Show when={sessionTitle()}>
+        <text fg={getTheme().dim}>{`▤ ${sessionTitle().slice(0, 28)}`}</text>
+      </Show>
+      <text fg={getTheme().dim}>{sessionPersist() ? "saved locally · /sessions" : "private session (RAM-only)"}</text>
       <Show when={omlxVersion()}>
         {(v) => <text fg={getTheme().dim}>{`oMLX v${v()}`}</text>}
       </Show>

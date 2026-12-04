@@ -1,15 +1,21 @@
 import type { CliRenderer } from "@opentui/core"
 import { resetHistory } from "./agent"
 import { shutdownMcp } from "./mcp"
+import { flushSession } from "./sessions"
 import { resetSession } from "./store"
 
 let exiting = false
 
-// Zeroise the in-memory session and tear the terminal down. Nothing this
-// harness held is ever written to disk, so dropping the refs is the wipe.
+// Save the session snapshot, then zeroise the in-memory transcript and tear
+// the terminal down. The snapshot is the only thing that persists.
 export function secureExit(renderer: CliRenderer | undefined, code = 0): never {
   if (exiting) process.exit(code)
   exiting = true
+  try {
+    flushSession()
+  } catch {
+    // ignore
+  }
   try {
     resetHistory()
     resetSession()
@@ -58,6 +64,7 @@ export function installLifecycle(renderer: CliRenderer): void {
   })
   process.on("exit", () => {
     try {
+      flushSession()
       shutdownMcp()
       resetHistory()
       resetSession()

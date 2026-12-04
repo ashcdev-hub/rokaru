@@ -35,6 +35,27 @@ export function resetHistory(): void {
   clearSnapshots()
 }
 
+// A detached copy of the model-facing transcript, for persisting a session.
+// Callers must not mutate the returned messages (they are fresh clones).
+export function snapshotHistory(): ChatMessage[] {
+  return structuredClone(history)
+}
+
+// Replace the model-facing transcript (used when resuming a saved session).
+// The previous messages are zeroised first, matching resetHistory.
+export function replaceHistory(next: ChatMessage[]): void {
+  for (const message of history) {
+    if (typeof message.content === "string") message.content = ""
+    else if (Array.isArray(message.content)) message.content = null
+  }
+  history = structuredClone(next)
+  warnedContext = false
+  lastCacheRatio = 0
+  softStop = false
+  clearWebAllowlist()
+  clearSnapshots()
+}
+
 // "Finish the current tool, then stop": the loop checks this at each round
 // boundary and exits cleanly instead of hard-aborting mid-flight.
 export function requestSoftStop(): void {

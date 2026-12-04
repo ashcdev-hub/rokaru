@@ -81,6 +81,7 @@ src/
   theme.ts            palettes, theme registry, colour roles
   skills.ts           skill discovery and permission rules
   learning.ts         self-tuning scorecard (content-free)
+  sessions.ts         local session snapshots, redaction, retention
   undo.ts, diff.ts    in-memory edit snapshots and diffing
   tokens.ts, metrics.ts, errors.ts, lifecycle.ts, privacyCheck.ts, …
   tools/              the model-facing toolset
@@ -91,7 +92,7 @@ src/
     web.ts            web_search, web_fetch, web_download
     replace.ts, image.ts, question.ts, task.ts, todo.ts, skill.ts, cache.ts
     registry.ts       runtime-registered (MCP) tools
-  components/         TUI components (ChatView, InputBox, McpPanel, …)
+  components/         TUI components (ChatView, InputBox, SessionsPanel, …)
 scripts/              tests, mock servers and dev probes
 ```
 
@@ -117,8 +118,11 @@ screen routing (chat, palette, `/mcp`, `/themes`, model picker, …).
 
 **Safety invariants** are deliberate and must not regress:
 
-- No session data is written to disk. Buffers are zeroed and the screen cleared on
-  exit (`src/lifecycle.ts`).
+- Session snapshots are written locally under the data directory with a redacted
+  UI transcript and an exact model history; in-memory buffers are zeroed and the
+  screen cleared on exit (`src/lifecycle.ts`). `sessions.persist: false` keeps a
+  session RAM-only. Redaction is best-effort, so never add logging that copies
+  prompts or tool output elsewhere.
 - Outbound HTTP is loopback-only unless web access is enabled; proxy env vars are
   stripped.
 - `bash` runs under `sandbox-exec` with network denied and writes confined to the
@@ -164,7 +168,8 @@ go in `THEME_COLOURS`. Extend the "new palettes" assertion in
   only. Discuss before adding a package.
 - Prefer pure, testable helpers (see `diff.ts`, `tokens.ts`, `listWindow.ts`) and
   keep I/O at the edges.
-- Never log or persist secrets, prompts or file contents.
+- Never log secrets. The only intended transcript persistence is the session
+  snapshot in `src/sessions.ts`, which redacts the UI copy at rest.
 
 ## Versioning & releases
 

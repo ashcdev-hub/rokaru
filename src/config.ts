@@ -100,6 +100,19 @@ export interface UiConfig {
   customTheme?: { name: string; palette: Theme }
 }
 
+export interface SessionsConfig {
+  // Save transcripts to disk so they survive a restart and can be resumed from
+  // /sessions. On by default; set false for a RAM-only session.
+  persist: boolean
+  // Override the data directory (defaults to $ROKARU_DATA_DIR, then
+  // $XDG_DATA_HOME/rokaru, then ~/.local/share/rokaru).
+  dir?: string
+  // Retain at most this many sessions per project (0 = no limit).
+  maxPerProject: number
+  // Delete sessions older than this many days (0 = keep forever).
+  maxAgeDays: number
+}
+
 export interface OmlxConfig {
   // Preload (warm) the selected model in the background so the first turn isn't
   // a cold load. The model still loads lazily on the first request regardless.
@@ -131,6 +144,7 @@ export interface RokaruConfig {
   learning: LearningConfig
   ui: UiConfig
   omlx: OmlxConfig
+  sessions: SessionsConfig
   // Ring the terminal bell when a turn finishes.
   notify: boolean
 }
@@ -205,6 +219,11 @@ export const DEFAULT_CONFIG: RokaruConfig = {
     tokenCounting: true,
     embeddings: true,
   },
+  sessions: {
+    persist: true,
+    maxPerProject: 50,
+    maxAgeDays: 0,
+  },
   notify: true,
 }
 
@@ -251,6 +270,7 @@ function mergeConfig(partial: Partial<RokaruConfig>): RokaruConfig {
     learning: { ...DEFAULT_CONFIG.learning, ...(partial.learning ?? {}) },
     ui: { ...DEFAULT_CONFIG.ui, ...(partial.ui ?? {}) },
     omlx: { ...DEFAULT_CONFIG.omlx, ...(partial.omlx ?? {}) },
+    sessions: { ...DEFAULT_CONFIG.sessions, ...(partial.sessions ?? {}) },
     notify: partial.notify ?? DEFAULT_CONFIG.notify,
   }
 }

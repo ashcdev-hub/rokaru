@@ -53,6 +53,16 @@ export function nextId(prefix: string): string {
   return `${prefix}-${seq}`
 }
 
+// Keep freshly generated ids from colliding with ids in a resumed transcript.
+export function adoptIdSeq(items: UIMessage[]): void {
+  let max = seq
+  for (const message of items) {
+    const match = /-(\d+)$/.exec(message.id)
+    if (match) max = Math.max(max, Number(match[1]))
+  }
+  seq = max
+}
+
 export const [messages, setMessages] = createSignal<UIMessage[]>([])
 export const [streamBuffer, setStreamBuffer] = createSignal<StreamBuffer | undefined>(undefined)
 export const [status, setStatus] = createSignal<Status>("idle")
@@ -96,6 +106,27 @@ export const [activeTools, setActiveTools] = createSignal(0)
 
 // Wall-clock start of this session (for the sidebar session timer).
 export const [sessionStartedAt, setSessionStartedAt] = createSignal(0)
+
+// Saved-session identity. The id is created at launch (and on /new), and the
+// title is derived from the first user message when the snapshot is written.
+export const [provider, setProvider] = createSignal("omlx")
+export const [sessionId, setSessionId] = createSignal("")
+export const [sessionTitle, setSessionTitle] = createSignal("")
+export const [sessionPersist, setSessionPersist] = createSignal(true)
+
+export interface SessionListItem {
+  id: string
+  title: string
+  updatedAt: number
+  messageCount: number
+  model: string
+  mode: Mode
+}
+
+export const [sessionsPanel, setSessionsPanel] = createSignal(false)
+export const [sessionsList, setSessionsList] = createSignal<SessionListItem[]>([])
+export const [sessionsIndex, setSessionsIndex] = createSignal(0)
+export const [sessionsDelete, setSessionsDelete] = createSignal<{ id: string; title: string } | undefined>(undefined)
 
 // Per-model output token cap for the current turn (for the progress ETA).
 export const [outputLimit, setOutputLimit] = createSignal(0)
@@ -232,8 +263,7 @@ export function clearFindNav(): void {
   setFindNav(undefined)
 }
 
-// A generic yes/no confirmation, used before destructive session actions like
-// /clear and /new (RAM-only sessions can't be recovered).
+// A generic yes/no confirmation for destructive actions.
 export interface ConfirmRequest {
   message: string
   confirmLabel: string
@@ -680,6 +710,12 @@ export function resetSession(): void {
   setPendingImages([])
   setPasteBlocks([])
   setTodos([])
+  setSessionId("")
+  setSessionTitle("")
+  setSessionsPanel(false)
+  setSessionsList([])
+  setSessionsIndex(0)
+  setSessionsDelete(undefined)
   setStatus("idle")
   setStatusDetail("")
   setError(undefined)

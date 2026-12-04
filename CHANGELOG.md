@@ -3,6 +3,46 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.19.0] - 2026-12-04
+
+### Added
+
+- **Resumable local sessions.** Every completed turn is saved to
+  `~/.local/share/rokaru/sessions/<project>/<id>/` as a `session.json` snapshot
+  plus a small `meta.json` sidecar for fast listing. Sessions are scoped to the
+  exact working directory. `/sessions` (and the command palette) opens a panel
+  to resume or delete a snapshot; the current session is marked and can't be
+  deleted while open. Startup still creates a fresh session.
+- **`sessions` config block.** `persist` (on by default), `dir`, `maxPerProject`
+  (50) and `maxAgeDays` (0 = keep forever). Snapshots are pruned on launch;
+  the active session and very recent files are skipped.
+- **Redaction at rest.** The persisted UI transcript redacts secrets in text,
+  reasoning, tool arguments/results and diffs, and redacts the derived title.
+  The model-facing history is stored exactly so a resumed turn has the same
+  context.
+- **Restored session state.** Resuming restores the transcript, model history,
+  mode, metrics, context meter, prompt tokens and todo list. If the saved model
+  is no longer available, rokaru keeps the current model and warns.
+- **Safe file handling.** Session directories are `0700`, files `0600`, writes
+  are atomic, and ids are validated before deletion.
+
+### Changed
+
+- **`/clear` and `/new` no longer destroy the old conversation.** They save the
+  current snapshot and start a fresh session, then tell you `/sessions` can
+  resume it. The old "RAM-only, unrecoverable" confirmation is gone.
+- **Exiting saves the session.** `/exit`, `ctrl+c` and signals flush the current
+  snapshot before the in-memory transcript is zeroised.
+- **Privacy copy and sidebar** now describe local saved sessions instead of a
+  RAM-only harness.
+
+### Security
+
+- **Best-effort redaction is not a guarantee.** Secrets you type, or that a tool
+  returns, can still appear in the exact model history on disk. Set
+  `sessions.persist: false` for RAM-only behaviour, and review the sessions
+  directory if you paste credentials.
+
 ## [0.18.0] - 2026-12-03
 
 ### Added

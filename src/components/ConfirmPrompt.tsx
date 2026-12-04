@@ -2,8 +2,7 @@
 import { getTheme, sg } from "../theme"
 import type { ConfirmRequest } from "../store"
 
-// A small yes/no gate for destructive session actions (/clear, /new) that can't
-// be undone in a RAM-only session.
+// A small yes/no gate for destructive session actions.
 export function ConfirmPrompt(props: { request: ConfirmRequest }) {
   return (
     <>

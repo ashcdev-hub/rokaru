@@ -22,7 +22,7 @@ coding agent. It reads and edits files, runs commands and plans work.
   memory-guard behaviour.
 - **Sandboxed.** Shell commands run with **all network denied** and writes
   confined to your workspace; sensitive paths are refused.
-- **RAM-only.** No transcript, history or log touches disk; on exit it's wiped.
+- **Resumable sessions.** Transcripts are saved per working directory and can be resumed with `/sessions`; secrets are redacted at rest. Set `sessions.persist: false` for a RAM-only session.
 - **Self-tuning.** A private, content-free scorecard learns which model works
   best per task and suggests better choices.
 
@@ -84,13 +84,14 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 | `/retry` | Re-run your last message and regenerate the reply. |
 | `/tune` · `/good` · `/bad` | Self-tuning scoreboard and turn labels. |
 | `/find <text>` | Jump through conversation matches. |
+| `/sessions` | Resume a saved session from this directory (or delete one). |
 | `/mcp` | Enable/disable MCP servers (all at once or one by one). |
 | `/skills` | List available skills. |
 | `/purge-cache` | Delete oMLX session KV-cache (server must be stopped). |
 | `/privacy-check` | Send a canary and scan oMLX for any on-disk trace. |
 | `/themes` | Switch colour theme (alias `/theme`). |
-| `/clear` · `/new` | Start over. |
-| `/help` · `/exit` | List commands / quit. |
+| `/clear` · `/new` | Start a new session (the old one stays on disk). |
+| `/help` · `/exit` | List commands / quit (the session is saved). |
 
 **Keys:** `enter` send · `shift+enter` newline · `tab` plan/build · `esc`
 interrupt · `pgup`/`pgdn` scroll · `ctrl+r` reasoning · `ctrl+o` expand tools ·
@@ -121,8 +122,15 @@ reports one.
 
 ## Privacy & security
 
-- **RAM-only sessions.** No transcript, history or log is written to disk. On
-  exit (`ctrl+c`, `SIGTERM`, crash) buffers are wiped.
+- **Local sessions.** Transcripts are saved under
+  `~/.local/share/rokaru/sessions/<project>/` (or `$ROKARU_DATA_DIR`), scoped to
+  the exact working directory. Directories are `0700`, files `0600`, and writes
+  are atomic. The saved UI transcript is redacted at rest (text, reasoning, tool
+  arguments/results and diffs). The model-facing history is kept exact so a
+  resumed turn has the same context, which means secrets you typed or that a
+  tool returned can still be present there. `/clear` and `/new` keep the old
+  snapshot; `/sessions` can delete it. Retention defaults to 50 sessions per
+  project and no age limit (`sessions.maxPerProject`, `sessions.maxAgeDays`).
 - **Local by default.** The oMLX connection is checked against `127.0.0.1` /
   `::1` / `localhost`; anything else is refused, and proxy env vars are stripped.
 - **Sandboxed tools.** `bash` runs under `sandbox-exec` with all network denied
@@ -130,7 +138,9 @@ reports one.
 - **Protected paths.** Tools and the sandbox refuse to read `~/.ssh`, `~/.aws`,
   keychains, browser data, the oMLX config and other secret locations.
 - **Secrets.** The API key comes from env or the macOS Keychain, never written to
-  disk; config is `0700`/`0600`. No telemetry.
+  disk; config is `0700`/`0600`. Session redaction is best-effort, not a
+  guarantee: review `~/.local/share/rokaru/sessions/` if you paste credentials.
+  No telemetry.
 
 Caveat: your prompts still pass through oMLX, which keeps its own KV cache and
 usage DB. Run **`/privacy-check`** to confirm what oMLX actually left on disk.
@@ -146,15 +156,18 @@ usage DB. Run **`/privacy-check`** to confirm what oMLX actually left on disk.
   "sampling": { "temperature": 0.7, "topP": 0.95, "topK": 20, "maxTokens": 4096 },
   "web": { "enabled": false },
   "mcp": { "servers": {} },
+  "sessions": { "persist": true, "maxPerProject": 50, "maxAgeDays": 0 },
   "ui": { "reduceMotion": false, "highContrast": false, "theme": "onyx" }
 }
 ```
 
 `sampling` sets defaults for every model; override per model by id under
 `modelSampling`. `repetitionPenalty` above `1.0` helps models that loop. The
-`omlx` block tunes warm-up, prefill progress and token counting. Set
-`NO_COLOR` to force reduced motion and high contrast. See
-[`src/config.ts`](src/config.ts) for every field and its default.
+`omlx` block tunes warm-up, prefill progress and token counting. The `sessions`
+block controls local snapshots: set `dir` to move them, `persist: false` for a
+RAM-only session, or tune the per-project/age retention. Set `NO_COLOR` to force
+reduced motion and high contrast. See [`src/config.ts`](src/config.ts) for every
+field and its default.
 
 ## Development
 

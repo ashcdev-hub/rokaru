@@ -18,15 +18,16 @@ export const COMMANDS: CommandSpec[] = [
   { name: "bad", description: "mark the last turn as bad (trains tuning)" },
   { name: "allow-all", description: "auto-approve all tool calls for this session" },
   { name: "find", description: "search the conversation" },
-  { name: "clear", description: "clear the conversation" },
-  { name: "new", description: "start a new conversation" },
+  { name: "sessions", description: "resume a saved session in this directory" },
+  { name: "clear", description: "start a new session (keeps the old one on disk)" },
+  { name: "new", description: "start a new session (keeps the old one on disk)" },
   { name: "mcp", description: "enable/disable MCP servers" },
   { name: "skills", description: "list available skills" },
   { name: "purge-cache", description: "delete oMLX session KV-cache (server must be stopped)" },
   { name: "privacy-check", description: "send a canary and scan oMLX for leaked session data" },
   { name: "themes", description: "switch colour theme" },
   { name: "help", description: "list commands" },
-  { name: "exit", description: "quit rokaru (wipes the session)" },
+  { name: "exit", description: "quit rokaru (saves the session)" },
 ]
 
 // Aliases resolve to another command; /quit behaves as /exit and shows as /exit.

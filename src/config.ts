@@ -113,6 +113,26 @@ export interface SessionsConfig {
   maxAgeDays: number
 }
 
+export interface CloudModelConfig {
+  // Display name in the startup picker. Defaults to the model id.
+  name?: string
+  // OpenAI-compatible API root, e.g. https://api.openai.com/v1.
+  baseURL: string
+  // Model id sent to the provider, e.g. gpt-4.1.
+  model: string
+  // Optional environment-variable override for the bearer token. The setup form
+  // saves the key in the macOS Keychain; the key itself is never written here.
+  apiKeyEnv?: string
+  // Optional context window for the context meter (0/undefined = unknown).
+  maxModelLen?: number
+}
+
+export interface CloudConfig {
+  // Explicit OpenAI-compatible models offered on the startup screen. Empty by
+  // default; cloud is opt-in and never contacted unless a model is chosen.
+  models: CloudModelConfig[]
+}
+
 export interface OmlxConfig {
   // Preload (warm) the selected model in the background so the first turn isn't
   // a cold load. The model still loads lazily on the first request regardless.
@@ -144,6 +164,7 @@ export interface RokaruConfig {
   learning: LearningConfig
   ui: UiConfig
   omlx: OmlxConfig
+  cloud: CloudConfig
   sessions: SessionsConfig
   // Ring the terminal bell when a turn finishes.
   notify: boolean
@@ -152,9 +173,10 @@ export interface RokaruConfig {
 export const CONFIG_DIR = join(homedir(), ".config", "rokaru")
 export const CONFIG_PATH = join(CONFIG_DIR, "config.json")
 export const KEYCHAIN_SERVICE = "rokaru-omlx"
+export const CLOUD_KEYCHAIN_SERVICE = "rokaru-cloud"
 
 export const DEFAULT_SYSTEM_PROMPT = [
-  "You are rokaru, a terse coding agent running against a local model.",
+  "You are rokaru, a terse coding agent running against a local or cloud model.",
   "You operate in the user's current working directory; that is your workspace.",
   "Use the provided tools to inspect and modify files. Read before you edit.",
   "Prefer small, exact changes. Never invent file contents or fabricate results.",
@@ -219,6 +241,9 @@ export const DEFAULT_CONFIG: RokaruConfig = {
     tokenCounting: true,
     embeddings: true,
   },
+  cloud: {
+    models: [],
+  },
   sessions: {
     persist: true,
     maxPerProject: 50,
@@ -270,6 +295,7 @@ function mergeConfig(partial: Partial<RokaruConfig>): RokaruConfig {
     learning: { ...DEFAULT_CONFIG.learning, ...(partial.learning ?? {}) },
     ui: { ...DEFAULT_CONFIG.ui, ...(partial.ui ?? {}) },
     omlx: { ...DEFAULT_CONFIG.omlx, ...(partial.omlx ?? {}) },
+    cloud: { models: partial.cloud?.models ?? DEFAULT_CONFIG.cloud.models },
     sessions: { ...DEFAULT_CONFIG.sessions, ...(partial.sessions ?? {}) },
     notify: partial.notify ?? DEFAULT_CONFIG.notify,
   }
@@ -318,4 +344,32 @@ export function resolveApiKey(): string {
   const fromEnv = process.env.ROKARU_OMLX_KEY ?? process.env.OMLX_LOCAL_KEY
   if (fromEnv && fromEnv.length > 0) return fromEnv
   return keychainKey() ?? "sk-omlx-local"
+}
+
+// Generic Keychain access for cloud keys. The secret goes in through stdin, not
+// argv, so it does not show up in the process list while being saved.
+export function keychainGet(service: string, account: string): string | undefined {
+  const result = spawnSync(
+    "/usr/bin/security",
+    ["find-generic-password", "-s", service, "-a", account, "-w"],
+    { encoding: "utf8" },
+  )
+  if (result.status !== 0) return undefined
+  const value = result.stdout.trim()
+  return value.length > 0 ? value : undefined
+}
+
+export function keychainSet(service: string, account: string, secret: string): void {
+  const value = secret.trim()
+  if (value.length === 0) throw new Error("API key is empty")
+  if (value.includes("\n") || value.includes("\r")) throw new Error("API key must be a single line")
+  const result = spawnSync(
+    "/usr/bin/security",
+    ["add-generic-password", "-a", account, "-s", service, "-U", "-w"],
+    { encoding: "utf8", input: `${value}\n${value}\n` },
+  )
+  if (result.status !== 0) {
+    const detail = result.stderr.trim()
+    throw new Error(detail.length > 0 ? detail : "could not save the API key to the macOS Keychain")
+  }
 }

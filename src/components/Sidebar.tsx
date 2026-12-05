@@ -2,7 +2,7 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { useTimeline } from "@opentui/solid"
 import { getTheme, sg } from "../theme"
-import { contextPercent, gitBranch, mcpServers, metrics, model, modelLimit, modelLoading, modelStatus, omlxVersion, promptTokens, reduceMotion, serverHealth, sessionPersist, sessionStartedAt, sessionTitle, todos } from "../store"
+import { contextPercent, gitBranch, mcpServers, metrics, model, modelLimit, modelLoading, modelStatus, omlxVersion, promptTokens, provider, reduceMotion, serverHealth, sessionPersist, sessionStartedAt, sessionTitle, todos } from "../store"
 import { formatCompact, formatInt, formatRate, formatSeconds } from "../metrics"
 import { contextColour } from "../gradient"
 import { VERSION } from "../version"
@@ -141,6 +141,7 @@ export function Sidebar(props: { width?: number }) {
 
   // Model residency from GET /v1/models/status (+ local warm-up state).
   const modelLine = () => {
+    if (provider() === "cloud") return model() ? `☁ ${model()}` : ""
     if (modelLoading()) return "◌ loading…"
     const name = model()
     const entry = modelStatus().find((s) => s.id === name || s.alias === name)
@@ -173,7 +174,10 @@ export function Sidebar(props: { width?: number }) {
         <text fg={getTheme().dim}>{`▤ ${sessionTitle().slice(0, 28)}`}</text>
       </Show>
       <text fg={getTheme().dim}>{sessionPersist() ? "saved locally · /sessions" : "private session (RAM-only)"}</text>
-      <Show when={omlxVersion()}>
+      <Show when={provider() === "cloud"}>
+        <text fg={getTheme().dim}>cloud · OpenAI-compatible</text>
+      </Show>
+      <Show when={provider() !== "cloud" ? omlxVersion() : undefined}>
         {(v) => <text fg={getTheme().dim}>{`oMLX v${v()}`}</text>}
       </Show>
       <Show when={sessionAge().length > 0}>
@@ -183,11 +187,11 @@ export function Sidebar(props: { width?: number }) {
         <text fg={getTheme().dim}>{`⎇ ${gitBranch()}`}</text>
       </Show>
       <Show when={modelLine().length > 0}>
-        <text fg={modelStatus().find((s) => s.id === model() || s.alias === model())?.loaded ? getTheme().good : getTheme().dim}>
+        <text fg={provider() === "cloud" ? getTheme().accent : modelStatus().find((s) => s.id === model() || s.alias === model())?.loaded ? getTheme().good : getTheme().dim}>
           {modelLine()}
         </text>
       </Show>
-      <Show when={serverHealth()?.loading}>
+      <Show when={provider() !== "cloud" && serverHealth()?.loading}>
         <text fg={getTheme().warn}>oMLX loading models…</text>
       </Show>
 

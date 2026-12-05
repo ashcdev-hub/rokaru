@@ -58,6 +58,8 @@ export interface ChatParams {
   presencePenalty?: number
   // Ask oMLX to stream prompt (prefill) progress chunks.
   returnProgress?: boolean
+  // Omit oMLX-specific sampling fields for strict OpenAI-compatible endpoints.
+  standard?: boolean
 }
 
 export type StreamEvent =
@@ -71,6 +73,8 @@ export type StreamEvent =
 export interface ClientOptions {
   baseURL: string
   apiKey: string
+  // Cloud providers are remote; local oMLX calls leave this unset.
+  allowRemote?: boolean
 }
 
 export interface ModelInfo {
@@ -138,9 +142,11 @@ function headers(apiKey: string): Record<string, string> {
 }
 
 export async function listModels(opts: ClientOptions): Promise<ModelInfo[]> {
-  const res = await guardedFetch(`${opts.baseURL}/models`, {
-    headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
-  })
+  const res = await guardedFetch(
+    `${opts.baseURL}/models`,
+    { headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" } },
+    { allowRemote: opts.allowRemote },
+  )
   if (!res.ok) throw new Error(`oMLX /models returned HTTP ${res.status}`)
   const body = (await res.json()) as {
     data?: Array<{ id: string; max_model_len?: number; model_type?: string }>
@@ -214,10 +220,14 @@ export function residentEvictionIds(status: ModelStatus[], keepModelId: string):
 // GET /health — 200 healthy, 503 while (pinned) models preload. Never throws.
 export async function health(opts: ClientOptions, timeoutMs = 4000): Promise<HealthInfo> {
   try {
-    const res = await guardedFetch(`${serverOrigin(opts.baseURL)}/health`, {
-      headers: { Authorization: `Bearer ${opts.apiKey}` },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    const res = await guardedFetch(
+      `${serverOrigin(opts.baseURL)}/health`,
+      {
+        headers: { Authorization: `Bearer ${opts.apiKey}` },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      { allowRemote: opts.allowRemote },
+    )
     if (res.status === 503) {
       let detail = "loading"
       try {
@@ -238,10 +248,14 @@ export async function health(opts: ClientOptions, timeoutMs = 4000): Promise<Hea
 // older builds or an auth failure just yield an empty result.
 export async function serverStatus(opts: ClientOptions, timeoutMs = 3000): Promise<ServerStatus> {
   try {
-    const res = await guardedFetch(`${serverOrigin(opts.baseURL)}/api/status`, {
-      headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    const res = await guardedFetch(
+      `${serverOrigin(opts.baseURL)}/api/status`,
+      {
+        headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      { allowRemote: opts.allowRemote },
+    )
     if (!res.ok) return { loadedModels: [] }
     const body = (await res.json()) as { version?: unknown; loaded_models?: unknown }
     return {
@@ -258,10 +272,14 @@ export async function serverStatus(opts: ClientOptions, timeoutMs = 3000): Promi
 // GET /v1/models/status — residency and per-model metadata. Tolerant of shape.
 export async function listModelStatus(opts: ClientOptions, timeoutMs = 5000): Promise<ModelStatus[]> {
   try {
-    const res = await guardedFetch(`${opts.baseURL}/models/status`, {
-      headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    const res = await guardedFetch(
+      `${opts.baseURL}/models/status`,
+      {
+        headers: { Authorization: `Bearer ${opts.apiKey}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      { allowRemote: opts.allowRemote },
+    )
     if (!res.ok) return []
     const body = (await res.json()) as unknown
     const list = Array.isArray(body)
@@ -322,11 +340,15 @@ async function readErrorMessage(res: Response): Promise<string | undefined> {
 // the message usually says to unload another model.
 export async function loadModel(opts: ClientOptions, id: string): Promise<LoadResult> {
   try {
-    const res = await guardedFetch(`${opts.baseURL}/models/${encodeURIComponent(id)}/load`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${opts.apiKey}` },
-      signal: AbortSignal.timeout(30 * 60_000),
-    })
+    const res = await guardedFetch(
+      `${opts.baseURL}/models/${encodeURIComponent(id)}/load`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${opts.apiKey}` },
+        signal: AbortSignal.timeout(30 * 60_000),
+      },
+      { allowRemote: opts.allowRemote },
+    )
     if (res.ok) return { ok: true, status: res.status }
     return { ok: false, status: res.status, message: await readErrorMessage(res) }
   } catch {
@@ -347,11 +369,15 @@ export interface UnloadResult {
 // next server restart.
 export async function unloadModel(opts: ClientOptions, id: string): Promise<UnloadResult> {
   try {
-    const res = await guardedFetch(`${opts.baseURL}/models/${encodeURIComponent(id)}/unload`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${opts.apiKey}` },
-      signal: AbortSignal.timeout(60_000),
-    })
+    const res = await guardedFetch(
+      `${opts.baseURL}/models/${encodeURIComponent(id)}/unload`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${opts.apiKey}` },
+        signal: AbortSignal.timeout(60_000),
+      },
+      { allowRemote: opts.allowRemote },
+    )
     return { ok: res.ok, status: res.status, queued: res.status === 202 }
   } catch {
     return { ok: false, status: 0, queued: false }
@@ -376,25 +402,31 @@ export async function* streamChat(
     stream: true,
     stream_options: { include_usage: true },
   }
-  if (params.returnProgress) body.return_progress = true
+  if (params.returnProgress && !params.standard) body.return_progress = true
   if (params.tools && params.tools.length > 0) {
     body.tools = params.tools
     body.tool_choice = "auto"
   }
   if (typeof params.temperature === "number") body.temperature = params.temperature
   if (typeof params.topP === "number") body.top_p = params.topP
-  if (typeof params.topK === "number") body.top_k = params.topK
+  if (typeof params.topK === "number" && !params.standard) body.top_k = params.topK
   if (typeof params.maxTokens === "number") body.max_tokens = params.maxTokens
-  if (typeof params.minP === "number") body.min_p = params.minP
-  if (typeof params.repetitionPenalty === "number") body.repetition_penalty = params.repetitionPenalty
+  if (typeof params.minP === "number" && !params.standard) body.min_p = params.minP
+  if (typeof params.repetitionPenalty === "number" && !params.standard) {
+    body.repetition_penalty = params.repetitionPenalty
+  }
   if (typeof params.presencePenalty === "number") body.presence_penalty = params.presencePenalty
 
-  const res = await guardedFetch(`${opts.baseURL}/chat/completions`, {
-    method: "POST",
-    headers: headers(opts.apiKey),
-    body: JSON.stringify(body),
-    signal,
-  })
+  const res = await guardedFetch(
+    `${opts.baseURL}/chat/completions`,
+    {
+      method: "POST",
+      headers: headers(opts.apiKey),
+      body: JSON.stringify(body),
+      signal,
+    },
+    { allowRemote: opts.allowRemote },
+  )
 
   if (!res.ok || !res.body) {
     let detail = ""

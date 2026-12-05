@@ -3,6 +3,42 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.20.0] - 2026-12-04
+
+### Added
+
+- **Local or cloud at startup.** rokaru now opens with a provider picker:
+  **local** keeps the existing oMLX model flow, while **cloud** lists the
+  OpenAI-compatible models configured in `cloud.models`.
+- **In-app cloud setup.** With no cloud models configured, the startup screen
+  opens a form for name, base URL, model id, API key and optional context
+  window, connects immediately, and saves the key in the macOS Keychain. `a` in
+  the picker adds another model, so no hand-editing is required.
+- **`cloud.models` config.** Each entry has a display `name`, `baseURL`,
+  `model`, optional `apiKeyEnv` and optional `maxModelLen` for the context
+  meter. Keys live in the macOS Keychain; `apiKeyEnv` is an optional env
+  override. Keys are never stored in config.
+- **Remote provider transport.** The HTTP client can opt in to remote endpoints
+  for cloud calls, using standard OpenAI-compatible sampling fields and no
+  oMLX-only options. Remote endpoints must use HTTPS; plain HTTP is still
+  allowed only for loopback.
+
+### Changed
+
+- **Cloud sessions resume.** Saved sessions record the provider, so a cloud
+  session can be resumed from `/sessions` when its model is still configured.
+  If the model was removed, the resume is refused with a warning.
+- **Cloud-aware chrome.** The sidebar shows `☁ <model>` and hides oMLX-only
+  status when a cloud model is active. `/model` and the model picker remain
+  local-only for now and explain that cloud switching is not available yet.
+- **Prompt and copy** describe rokaru as local-first rather than local-only.
+
+### Security
+
+- **Cloud is opt-in.** Nothing remote is contacted unless a cloud model is
+  chosen. Cloud prompts, attached files and tool output go to the configured
+  provider; HTTPS and environment-only keys are enforced.
+
 ## [0.19.0] - 2026-12-04
 
 ### Added

@@ -7,6 +7,18 @@ export class LoopbackViolation extends Error {
   }
 }
 
+export class InsecureRemoteURL extends Error {
+  constructor(host: string) {
+    super(`rokaru requires https for remote cloud endpoints: ${host}`)
+    this.name = "InsecureRemoteURL"
+  }
+}
+
+export interface FetchGuardOptions {
+  // Only cloud provider calls set this. Remote endpoints must still be https.
+  allowRemote?: boolean
+}
+
 export function assertLoopback(rawUrl: string): URL {
   let url: URL
   try {
@@ -18,6 +30,19 @@ export function assertLoopback(rawUrl: string): URL {
     throw new LoopbackViolation(url.hostname)
   }
   return url
+}
+
+export function assertAllowedURL(rawUrl: string, options: FetchGuardOptions = {}): URL {
+  if (!options.allowRemote) return assertLoopback(rawUrl)
+  let url: URL
+  try {
+    url = new URL(rawUrl)
+  } catch {
+    throw new InsecureRemoteURL(String(rawUrl))
+  }
+  if (url.protocol === "https:") return url
+  if (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname)) return url
+  throw new InsecureRemoteURL(url.hostname)
 }
 
 // Strip proxy configuration so no request can be silently rerouted off-box.
@@ -39,7 +64,11 @@ export function clearProxyEnv(): void {
 }
 
 // The only network primitive the harness is allowed to use.
-export function guardedFetch(input: string, init?: RequestInit): Promise<Response> {
-  assertLoopback(input)
+export function guardedFetch(
+  input: string,
+  init?: RequestInit,
+  options: FetchGuardOptions = {},
+): Promise<Response> {
+  assertAllowedURL(input, options)
   return fetch(input, init)
 }

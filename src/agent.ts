@@ -117,6 +117,8 @@ export interface Attachment {
 export interface TurnOptions {
   baseURL: string
   apiKey: string
+  // Cloud providers are remote; local oMLX turns leave this unset.
+  allowRemote?: boolean
   model: string
   modelLimit: number
   config: RokaruConfig
@@ -242,7 +244,10 @@ async function streamOnce(
     }
   }
 
-  const wantProgress = options.config.omlx?.prefillProgress === true && store.prefillSupported()
+  const wantProgress =
+    options.allowRemote !== true &&
+    options.config.omlx?.prefillProgress === true &&
+    store.prefillSupported()
   store.setPrefill(undefined)
   let streamed = false
   const markStreamed = () => {
@@ -253,12 +258,13 @@ async function streamOnce(
   }
   try {
     for await (const event of streamChat(
-      { baseURL: options.baseURL, apiKey: options.apiKey },
+      { baseURL: options.baseURL, apiKey: options.apiKey, allowRemote: options.allowRemote },
       {
         model: options.model,
         messages,
         tools: toolSchemas(options.config.web?.enabled === true, store.mode() === "plan", options.skills),
         returnProgress: wantProgress,
+        standard: options.allowRemote === true,
         ...samplingParams(options),
       },
       options.signal,
@@ -407,11 +413,12 @@ async function runSubagent(options: TurnOptions, prompt: string): Promise<string
     let content = ""
     const calls = new Map<number, { id: string; name: string; args: string }>()
     for await (const ev of streamChat(
-      { baseURL: options.baseURL, apiKey: options.apiKey },
+      { baseURL: options.baseURL, apiKey: options.apiKey, allowRemote: options.allowRemote },
       {
         model: options.model,
         messages,
         tools: schemas,
+        standard: options.allowRemote === true,
         ...samplingParams(options),
       },
       options.signal,
@@ -872,7 +879,11 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
     failed = true
     store.setStatus("error")
     store.setStatusDetail("")
-    store.setError(friendlyError(error, { baseURL: options.baseURL, model: options.model }))
+    store.setError(friendlyError(error, {
+      baseURL: options.baseURL,
+      model: options.model,
+      provider: options.allowRemote ? "cloud" : "omlx",
+    }))
   } finally {
     store.setActiveTools(0)
     if (!aborted) {
@@ -959,7 +970,7 @@ export async function compactHistory(options: TurnOptions, keepLastUser = false)
   let summary = ""
   try {
     for await (const event of streamChat(
-      { baseURL: options.baseURL, apiKey: options.apiKey },
+      { baseURL: options.baseURL, apiKey: options.apiKey, allowRemote: options.allowRemote },
       {
         model: options.model,
         messages: [
@@ -973,13 +984,18 @@ export async function compactHistory(options: TurnOptions, keepLastUser = false)
         ],
         temperature: 0.3,
         maxTokens: 1024,
+        standard: options.allowRemote === true,
       },
       options.signal,
     )) {
       if (event.type === "content") summary += event.text
     }
   } catch (err) {
-    store.showToast(friendlyError(err, { baseURL: options.baseURL, model: options.model }), "error")
+    store.showToast(friendlyError(err, {
+      baseURL: options.baseURL,
+      model: options.model,
+      provider: options.allowRemote ? "cloud" : "omlx",
+    }), "error")
     return false
   }
 

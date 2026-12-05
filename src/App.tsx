@@ -76,19 +76,26 @@ import {
 } from "./components/MessageList"
 import { ThemePanel } from "./components/ThemePanel"
 import { StartupBackground } from "./components/StartupBackground"
+import { CloudModelPicker, ProviderPicker } from "./components/ProviderPicker"
+import { CloudSetup } from "./components/CloudSetup"
+import { configuredCloudModels, findCloudModel, resolveCloudApiKey, saveCloudApiKey, type CloudModel } from "./providers"
 import type { InputHandle } from "./components/InputBox"
+import type { CloudModelConfig } from "./config"
 
-type Phase = "loading" | "pick" | "ready" | "error"
+export type Phase = "provider" | "loading" | "pick" | "cloud-pick" | "cloud-form" | "ready" | "error"
 
 export function App() {
   const renderer = useRenderer()
   const dims = useTerminalDimensions()
   const [userSidebar, setUserSidebar] = createSignal(true)
-  const [phase, setPhase] = createSignal<Phase>("loading")
+  const [phase, setPhase] = createSignal<Phase>("provider")
   const [loadError, setLoadError] = createSignal<string>("")
   let controller: AbortController | undefined
+  let activeCloud: CloudModel | undefined
+  let cloudFormBack: "provider" | "cloud-pick" = "provider"
 
-  const config = loadConfig()
+  let config = loadConfig()
+  const [cloudModels, setCloudModels] = createSignal<CloudModel[]>(configuredCloudModels(config.cloud))
   clearProxyEnv()
   const workspace = process.env.ROKARU_WORKSPACE || process.cwd()
 
@@ -131,6 +138,8 @@ export function App() {
   }
 
   const loadModels = async () => {
+    activeCloud = undefined
+    store.setProvider("omlx")
     setPhase("loading")
     setLoadError("")
     // Probe health + model residency first; oMLX answers 503 while pinned models
@@ -264,8 +273,60 @@ export function App() {
     // Skills are discovered once on launch (RAM only). They are a static set
     // for the session; reloading them is not needed.
     store.setSkillList(discoverSkills(config.skills, workspace))
-    void loadModels()
   })
+
+  const openCloudForm = (back: "provider" | "cloud-pick") => {
+    cloudFormBack = back
+    setPhase("cloud-form")
+  }
+
+  const chooseProvider = (choice: "local" | "cloud") => {
+    if (choice === "local") {
+      void loadModels()
+      return
+    }
+    config = loadConfig()
+    const models = configuredCloudModels(config.cloud)
+    setCloudModels(models)
+    if (models.length > 0) setPhase("cloud-pick")
+    else openCloudForm("provider")
+  }
+
+  const saveCloudModel = (entry: CloudModelConfig, apiKey: string) => {
+    try {
+      if (apiKey.length > 0) saveCloudApiKey(entry, apiKey)
+      const latest = loadConfig()
+      const existing = latest.cloud.models.findIndex(
+        (candidate) => candidate.baseURL === entry.baseURL && candidate.model === entry.model,
+      )
+      if (existing >= 0) latest.cloud.models[existing] = entry
+      else latest.cloud.models = [...latest.cloud.models, entry]
+      saveConfig(latest)
+      config = latest
+      const models = configuredCloudModels(latest.cloud)
+      setCloudModels(models)
+      const saved = models.find((model) => model.baseURL === entry.baseURL && model.model === entry.model)
+      if (cloudFormBack === "provider" && saved) chooseCloudModel(saved)
+      else setPhase("cloud-pick")
+      store.showToast(`saved cloud model · ${entry.name ?? entry.model}`, "success")
+    } catch (err) {
+      store.showToast(`could not save cloud model: ${(err as Error).message}`, "error")
+    }
+  }
+
+  const chooseCloudModel = (model: CloudModel) => {
+    activeCloud = model
+    store.setProvider("cloud")
+    store.setModel(model.model)
+    store.setModelLimit(model.maxModelLen)
+    store.setModelStatus([])
+    store.setServerHealth(undefined)
+    store.setOmlxVersion(undefined)
+    store.setModels([])
+    setLoadError("")
+    setPhase("ready")
+    store.showToast(`cloud · ${model.name}`, "info")
+  }
 
   const busy = () => {
     const s = store.status()
@@ -280,6 +341,7 @@ export function App() {
   // Best-effort warm-up so the first real prompt doesn't pay the model-load /
   // cold-prefill cost. Fired in the background; failures are ignored.
   const refreshModelStatus = async () => {
+    if (activeCloud) return
     const client = { baseURL: config.baseURL, apiKey: resolveApiKey() }
     const [status, h] = await Promise.all([listModelStatus(client), health(client)])
     store.setModelStatus(status)
@@ -352,6 +414,7 @@ export function App() {
   }
 
   const warmUp = (modelId: string) => {
+    if (activeCloud) return
     if (config.omlx?.warmModels === false) return
     const gen = ++switchGen
     store.setModelLoading(true)
@@ -365,6 +428,10 @@ export function App() {
   }
 
   const applyModel = (model: ModelInfo) => {
+    if (activeCloud) {
+      store.showToast("cloud model switching is not available yet", "warn")
+      return
+    }
     if (busy()) {
       store.showToast("busy — switch models when idle", "warn")
       return
@@ -376,9 +443,18 @@ export function App() {
     warmUp(model.id)
   }
 
+  const openModelPicker = () => {
+    if (activeCloud) {
+      store.showToast("cloud model switching is not available yet", "warn")
+      return
+    }
+    store.setSwitchingModel(true)
+  }
+
   const options = (signal: AbortSignal): TurnOptions => ({
-    baseURL: config.baseURL,
-    apiKey: resolveApiKey(),
+    baseURL: activeCloud?.baseURL ?? config.baseURL,
+    apiKey: activeCloud ? resolveCloudApiKey(activeCloud) : resolveApiKey(),
+    allowRemote: activeCloud !== undefined,
     model: store.model(),
     modelLimit: store.modelLimit(),
     config,
@@ -518,6 +594,15 @@ export function App() {
       store.showToast("already in that session", "info")
       return
     }
+    const provider = snapshot.provider || "omlx"
+    const cloudResume =
+      provider === "cloud"
+        ? findCloudModel(configuredCloudModels(config.cloud), snapshot.model)
+        : undefined
+    if (provider === "cloud" && !cloudResume) {
+      store.showToast("that cloud model is no longer configured", "warn")
+      return
+    }
     flushSession()
     store.resetSession()
     inputHandle?.clear()
@@ -530,7 +615,7 @@ export function App() {
     store.setMessages(snapshot.messages)
     store.adoptIdSeq(snapshot.messages)
     store.setMode(snapshot.mode)
-    const provider = snapshot.provider || "omlx"
+    activeCloud = cloudResume
     store.setProvider(provider)
     store.setSessionId(snapshot.id)
     store.setSessionTitle(snapshot.title)
@@ -541,7 +626,14 @@ export function App() {
     store.setTodos(snapshot.todos)
 
     let unavailable = ""
-    if (provider === "omlx" && snapshot.model.length > 0) {
+    if (provider === "cloud" && cloudResume) {
+      store.setModel(cloudResume.model)
+      store.setModelLimit(cloudResume.maxModelLen || snapshot.modelLimit)
+      store.setModelStatus([])
+      store.setServerHealth(undefined)
+      store.setOmlxVersion(undefined)
+      store.setModels([])
+    } else if (provider === "omlx" && snapshot.model.length > 0) {
       const statusEntry = store
         .modelStatus()
         .find((entry) => entry.id === snapshot.model || entry.alias === snapshot.model)
@@ -697,12 +789,16 @@ export function App() {
     store.recordCommand(spec.name)
     switch (spec.name) {
       case "model": {
+        if (activeCloud) {
+          store.showToast("cloud model switching is not available yet", "warn")
+          return
+        }
         if (arg.length > 0) {
           const match = store.models().find((m) => m.id.toLowerCase().includes(arg.toLowerCase()))
           if (match) applyModel(match)
           else store.showToast(`no model matching “${arg}”`, "warn")
         } else {
-          store.setSwitchingModel(true)
+          openModelPicker()
         }
         return
       }
@@ -920,7 +1016,7 @@ export function App() {
       run: () => {
         store.setPalette(false)
         if (command.name === "model") {
-          store.setSwitchingModel(true)
+          openModelPicker()
         } else if (command.name === "image" || command.name === "find") {
           store.setInputPrefill(`/${command.name} `)
         } else {
@@ -1287,6 +1383,20 @@ export function App() {
       store.setInputHeightOverride(next)
       store.showToast(`input height: ${next} rows`, "info")
       return
+    }
+
+    // Cloud model picker: esc backs out, a opens the setup form.
+    if (phase() === "cloud-pick") {
+      if (key.name === "escape") {
+        key.preventDefault()
+        setPhase("provider")
+        return
+      }
+      if (key.name === "a" && !key.ctrl && !key.meta) {
+        key.preventDefault()
+        openCloudForm("cloud-pick")
+        return
+      }
     }
 
     // Startup screen: retry loading models after a failure.
@@ -1700,6 +1810,8 @@ export function App() {
   })
 
   const chooseModel = (model: ModelInfo) => {
+    activeCloud = undefined
+    store.setProvider("omlx")
     applyModel(model)
     setPhase("ready")
   }
@@ -1718,7 +1830,13 @@ export function App() {
             phase={phase()}
             message={loadError()}
             models={store.models()}
+            cloudModels={cloudModels()}
             onSelect={chooseModel}
+            onSelectCloud={chooseCloudModel}
+            onSelectProvider={chooseProvider}
+            onAddCloud={() => openCloudForm("cloud-pick")}
+            onSaveCloud={saveCloudModel}
+            onCancelCloud={() => setPhase(cloudFormBack)}
             baseURL={config.baseURL}
           />
         }
@@ -1791,14 +1909,25 @@ export function Startup(props: {
   phase: Phase
   message: string
   models: ModelInfo[]
+  cloudModels: CloudModel[]
   onSelect: (model: ModelInfo) => void
+  onSelectCloud: (model: CloudModel) => void
+  onSelectProvider: (choice: "local" | "cloud") => void
+  onAddCloud: () => void
+  onSaveCloud: (entry: CloudModelConfig, apiKey: string) => void
+  onCancelCloud: () => void
   baseURL?: string
 }) {
   // Size the rain's clear rectangle to the centred content so it can't overlap
   // the logo or the model list as the list grows.
   const logo = loadLogo()
   const logoWidth = Math.max(0, ...logo.map((row) => row.reduce((sum, span) => sum + span.text.length, 0)))
-  const contentRows = () => startupContentRows(props.models.length, logo.length, props.phase === "pick")
+  const contentRows = () => {
+    if (props.phase === "provider") return logo.length + 16
+    if (props.phase === "cloud-form") return logo.length + 20
+    if (props.phase === "cloud-pick") return startupContentRows(props.cloudModels.length + 1, logo.length, true)
+    return startupContentRows(props.models.length, logo.length, props.phase === "pick")
+  }
   const contentCols = () => startupContentCols(logoWidth)
   return (
     <box width="100%" height="100%">
@@ -1822,11 +1951,24 @@ export function Startup(props: {
           paddingBottom={1}
         >
           <AsciiLogo />
-          <text fg={getTheme().dim}>private local harness for oMLX</text>
+          <text fg={getTheme().dim}>private coding harness · local or cloud</text>
           <text fg={getTheme().accent}>{`v${VERSION}`}</text>
           <text fg={getTheme().text}>{""}</text>
+          <Show when={props.phase === "provider"}>
+            <ProviderPicker onSelect={props.onSelectProvider} />
+          </Show>
           <Show when={props.phase === "pick"}>
             <ModelPicker models={props.models} onSelect={props.onSelect} />
+          </Show>
+          <Show when={props.phase === "cloud-pick"}>
+            <CloudModelPicker
+              models={props.cloudModels}
+              onSelect={props.onSelectCloud}
+              onAdd={props.onAddCloud}
+            />
+          </Show>
+          <Show when={props.phase === "cloud-form"}>
+            <CloudSetup onSave={props.onSaveCloud} onCancel={props.onCancelCloud} />
           </Show>
           <Show when={props.phase === "loading"}>
             <text fg={getTheme().dim}>{`contacting oMLX at ${props.baseURL ?? "(unset)"}…`}</text>

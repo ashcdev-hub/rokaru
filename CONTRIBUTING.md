@@ -7,14 +7,16 @@ the [CHANGELOG](CHANGELOG.md).
 rokaru is a terminal UI (TUI) written in TypeScript/TSX. It renders with
 [`@opentui/solid`](https://github.com/anomalyco/opentui) (SolidJS bindings over
 OpenTUI's native renderer) and runs on [Bun](https://bun.sh). It talks to a local
-[oMLX](https://github.com/jundot/omlx) server over HTTP.
+[oMLX](https://github.com/jundot/omlx) server over HTTP, or to an explicitly
+configured OpenAI-compatible cloud endpoint.
 
 ## Requirements
 
 - macOS on Apple Silicon.
 - [Bun](https://bun.sh) (the runtime, package manager and test runner).
 - An oMLX server running locally with a model loaded (only needed to exercise the
-  app end-to-end; unit and render tests run without it).
+  local path end-to-end; unit and render tests run without it). Cloud paths need
+  a configured endpoint and API key in the environment.
 
 ## Getting started
 
@@ -66,13 +68,14 @@ src/
   index.tsx           entry point: render(<App />)
   App.tsx             top-level state, screen routing, keyboard, command dispatch
   agent.ts            the turn loop: stream -> tool calls -> results -> repeat
-  omlx.ts             oMLX HTTP client (chat streaming, models, health, load)
+  omlx.ts             OpenAI-compatible HTTP client (chat streaming, models, health, load)
+  providers.ts        local/cloud provider selection and cloud-model helpers
   omlxCache.ts        session KV-cache helpers (/purge-cache)
   config.ts           config schema, defaults, load/save, key resolution
   store.ts            global Solid signals — all cross-component UI state
   permissions.ts      which tool calls need a prompt / "always allow" keys
   sandbox.ts          sandbox-exec profile for the bash tool
-  guard.ts            loopback-only network guard, proxy-env stripping
+  guard.ts            loopback-by-default network guard, opt-in HTTPS cloud, proxy-env stripping
   sensitive.ts        protected-path list (~/.ssh, keychains, …)
   redact.ts           secret-shape masking for tool output
   web.ts              web_search / web_fetch / web_download + safety guards
@@ -123,8 +126,11 @@ screen routing (chat, palette, `/mcp`, `/themes`, model picker, …).
   screen cleared on exit (`src/lifecycle.ts`). `sessions.persist: false` keeps a
   session RAM-only. Redaction is best-effort, so never add logging that copies
   prompts or tool output elsewhere.
-- Outbound HTTP is loopback-only unless web access is enabled; proxy env vars are
-  stripped.
+- Outbound HTTP is loopback-only unless web access is enabled or the user chose
+  a cloud model. Cloud endpoints must be HTTPS (plain HTTP only for loopback),
+  remote access requires an explicit `allowRemote` flag, and proxy env vars are
+  stripped. Cloud API keys are read from an env override or the macOS Keychain;
+  they are never written to config.
 - `bash` runs under `sandbox-exec` with network denied and writes confined to the
   workspace + temp (`src/sandbox.ts`).
 - Protected paths are refused by tools and the sandbox (`src/sensitive.ts`).

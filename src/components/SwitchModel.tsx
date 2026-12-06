@@ -4,17 +4,28 @@ import { getTheme } from "../theme"
 import { chatCapableModels, listModels, type ModelInfo } from "../omlx"
 import { friendlyError } from "../errors"
 import { formatCompact } from "../metrics"
+import type { CloudModel } from "../providers"
 import * as store from "../store"
+
+export type SwitchChoice =
+  | { kind: "local"; model: ModelInfo }
+  | { kind: "cloud"; model: CloudModel }
+  | { kind: "add" }
 
 export function SwitchModel(props: {
   baseURL: string
   apiKey: string
-  onSelect: (model: ModelInfo) => void
+  cloudModels: CloudModel[]
+  // When set, the current cloud model is marked in the list.
+  currentCloud?: CloudModel
+  onSelect: (choice: SwitchChoice) => void
 }) {
   const [models, setModels] = createSignal<ModelInfo[]>(store.models())
   const [error, setError] = createSignal("")
+  const cloudList = () => props.cloudModels ?? []
 
   onMount(() => {
+    if (cloudList().length > 0) return
     void (async () => {
       try {
         const fresh = chatCapableModels(
@@ -31,30 +42,62 @@ export function SwitchModel(props: {
     })()
   })
 
+  // One flat list: local models first, then cloud, then the add row. Values
+  // are prefixed so ids that collide across providers stay distinguishable.
+  const options = () => {
+    const local = models().map((m) => ({
+      name: m.id,
+      description: `local · context ${formatCompact(m.maxModelLen)}`,
+      value: `local:${m.id}`,
+    }))
+    const cloud = cloudList().map((m) => ({
+      name: m.name,
+      description: `cloud · ${m.model}${m.maxModelLen > 0 ? ` · context ${formatCompact(m.maxModelLen)}` : ""}`,
+      value: `cloud:${m.key}`,
+    }))
+    return [...local, ...cloud, { name: "＋ add cloud model", description: "save another OpenAI-compatible endpoint", value: "__add__" }]
+  }
+
+  const choose = (value: string) => {
+    if (value === "__add__") {
+      props.onSelect({ kind: "add" })
+      return
+    }
+    const [kind, ...rest] = value.split(":")
+    const tail = rest.join(":")
+    if (kind === "cloud") {
+      const chosen = cloudList().find((m) => m.key === tail)
+      if (chosen) props.onSelect({ kind: "cloud", model: chosen })
+      return
+    }
+    const chosen = models().find((m) => m.id === tail)
+    if (chosen) props.onSelect({ kind: "local", model: chosen })
+  }
+
   return (
-    <box width="100%" height="100%" flexDirection="column" justifyContent="center" alignItems="center">
+    <box flexDirection="column" alignItems="center" justifyContent="center" width="100%" height="100%">
       <box flexDirection="column" alignItems="center">
         <text fg={getTheme().accent}>
           <b>switch model</b>
         </text>
-        <text fg={getTheme().dim}>{`current: ${store.model() || "none"}`}</text>
+        <text fg={getTheme().dim}>
+          {store.provider() === "cloud" && props.currentCloud
+            ? `current: ☁ ${props.currentCloud.name} · ${props.currentCloud.model}`
+            : `current: ${store.model() || "none"}`}
+        </text>
         <text fg={getTheme().text}>{""}</text>
         <Show
-          when={models().length > 0}
+          when={options().length > 1}
           fallback={<text fg={getTheme().dim}>loading models…</text>}
         >
           <select
             focused={true}
-            width={64}
-            height={Math.min(models().length * 2 + 1, 12)}
-            options={models().map((m) => ({
-              name: m.id,
-              description: `context ${formatCompact(m.maxModelLen)}`,
-              value: m.id,
-            }))}
+            width={72}
+            height={Math.min(options().length * 2 + 1, 14)}
+            options={options()}
             onSelect={(index: number, option: any) => {
-              const chosen = models().find((m) => m.id === (option?.value ?? m.id)) ?? models()[index]
-              if (chosen) props.onSelect(chosen)
+              const value = option?.value ?? options()[index]?.value
+              if (value) choose(value)
             }}
           />
         </Show>

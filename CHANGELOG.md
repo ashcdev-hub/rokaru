@@ -3,6 +3,30 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.20.1] - 2026-12-04
+
+### Added
+
+- **Cloud model switching mid-session.** `/model` (and the `ctrl+p` palette
+  action) now opens a unified picker that lists local oMLX models and the
+  configured cloud models together, with a `＋ add cloud model` row that runs
+  the setup form on the spot and switches to the saved model immediately.
+  Switching back to a local model clears the cloud provider and re-warms the
+  oMLX model as before.
+- **`/model <name>` resolves across providers.** An argument matches cloud
+  model ids and display names first, then local ids (exact, then
+  case-insensitive substring), so one command switches either kind.
+
+### Changed
+
+- Switching models mid-session is still refused while a turn is running
+  ("busy — switch models when idle"), now for cloud models too. Switching to a
+  cloud model without a resolvable API key (env or Keychain) is refused with a
+  toast naming the env variable instead of failing mid-turn.
+- The "cloud model switching is not available yet" notices are gone; the
+  sidebar's `☁ <model>` line and session provider recording now also reflect
+  mid-session switches.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added

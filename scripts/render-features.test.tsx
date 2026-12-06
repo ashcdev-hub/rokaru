@@ -40,4 +40,26 @@ console.log("----- SWITCH MODEL (100x24) -----")
 console.log(sw.captureCharFrame())
 sw.renderer.destroy()
 
+// The unified picker lists cloud models alongside local ones and offers adding
+// another, even with no oMLX server reachable.
+let picked: unknown
+const swCloud = await testRender(
+  () => (
+    <SwitchModel
+      baseURL="http://127.0.0.1:8000/v1"
+      apiKey=""
+      cloudModels={[
+        { key: "GPT · gpt-4.1", name: "GPT", baseURL: "https://api.openai.com/v1", model: "gpt-4.1", apiKeyEnv: "OPENAI_API_KEY", maxModelLen: 128000 },
+      ]}
+      onSelect={(choice) => (picked = choice)}
+    />
+  ),
+  { width: 100, height: 24 },
+)
+await swCloud.flush()
+const swCloudFrame = await swCloud.waitForFrame((frame) => frame.includes("GPT") && frame.includes("add cloud model"))
+console.log("----- SWITCH MODEL + CLOUD (100x24) -----")
+console.log(swCloudFrame)
+swCloud.renderer.destroy()
+
 process.exit(0)

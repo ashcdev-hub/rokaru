@@ -82,7 +82,7 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 
 | Command | Description |
 | --- | --- |
-| `/model [name]` | Switch local model (the list is re-fetched from oMLX; only chat-capable models are listed). Cloud model switching is not exposed yet. |
+| `/model [name]` | Switch model mid-session: local models are re-fetched from oMLX (only chat-capable ones are listed), configured cloud models are listed alongside them, and `＋ add cloud model` saves a new one on the spot. |
 | `/plan` · `/build` | Toggle read-only planning / full editing. |
 | `/image <path>` | Attach an image to your next message. |
 | `/compact` | Summarise the conversation to reclaim context. |
@@ -121,7 +121,9 @@ At startup rokaru offers **local** or **cloud**:
   the **macOS Keychain**. The same form is available with `a` from the cloud
   picker. Cloud is opt-in: nothing remote is contacted unless you choose a cloud
   model. The key is never written to config; an `apiKeyEnv` variable can still
-  override it for scripting.
+  override it for scripting. You can also switch between local and cloud models
+  mid-session with `/model` — including adding a new cloud model from the
+  picker — as long as no turn is running.
 
 ## Optional features
 

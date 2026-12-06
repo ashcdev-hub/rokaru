@@ -120,3 +120,26 @@ export function resolveCloudApiKey(model: CloudModel): string {
 export function findCloudModel(models: CloudModel[], modelOrName: string): CloudModel | undefined {
   return models.find((entry) => entry.model === modelOrName) ?? models.find((entry) => entry.name === modelOrName)
 }
+
+// Resolve a `/model <arg>` argument across local and cloud models. Cloud is
+// checked first so a cloud model wins on an exact id/name match; local falls
+// back to a case-insensitive substring match on the id. Pure so the same rules
+// apply from the command line and the palette.
+export function resolveModelArgument<T extends { id: string }>(
+  arg: string,
+  local: T[],
+  cloud: CloudModel[],
+): { kind: "cloud"; cloud: CloudModel } | { kind: "local"; local: T } | undefined {
+  const query = arg.trim().toLowerCase()
+  if (query.length === 0) return undefined
+  for (const entry of cloud) {
+    if (entry.model.toLowerCase() === query || entry.name.toLowerCase() === query) return { kind: "cloud", cloud: entry }
+  }
+  for (const entry of local) {
+    if (entry.id.toLowerCase() === query) return { kind: "local", local: entry }
+  }
+  for (const entry of local) {
+    if (entry.id.toLowerCase().includes(query)) return { kind: "local", local: entry }
+  }
+  return undefined
+}

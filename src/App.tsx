@@ -50,7 +50,7 @@ import { AsciiLogo } from "./components/AsciiLogo"
 import { loadLogo } from "./ascii"
 import { startupContentCols, startupContentRows } from "./startupLayout"
 import { ChatView } from "./components/ChatView"
-import { SwitchModel } from "./components/SwitchModel"
+import { SwitchModel, type SwitchChoice } from "./components/SwitchModel"
 import { CommandPalette, filterPaletteActions, type PaletteAction } from "./components/CommandPalette"
 import { McpPanel } from "./components/McpPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
@@ -78,7 +78,7 @@ import { ThemePanel } from "./components/ThemePanel"
 import { StartupBackground } from "./components/StartupBackground"
 import { CloudModelPicker, ProviderPicker } from "./components/ProviderPicker"
 import { CloudSetup } from "./components/CloudSetup"
-import { configuredCloudModels, findCloudModel, resolveCloudApiKey, saveCloudApiKey, type CloudModel } from "./providers"
+import { configuredCloudModels, findCloudModel, resolveCloudApiKey, resolveModelArgument, saveCloudApiKey, type CloudModel } from "./providers"
 import type { InputHandle } from "./components/InputBox"
 import type { CloudModelConfig } from "./config"
 
@@ -92,7 +92,7 @@ export function App() {
   const [loadError, setLoadError] = createSignal<string>("")
   let controller: AbortController | undefined
   let activeCloud: CloudModel | undefined
-  let cloudFormBack: "provider" | "cloud-pick" = "provider"
+  let cloudFormBack: "provider" | "cloud-pick" | "switch" = "provider"
 
   let config = loadConfig()
   const [cloudModels, setCloudModels] = createSignal<CloudModel[]>(configuredCloudModels(config.cloud))
@@ -275,7 +275,7 @@ export function App() {
     store.setSkillList(discoverSkills(config.skills, workspace))
   })
 
-  const openCloudForm = (back: "provider" | "cloud-pick") => {
+  const openCloudForm = (back: "provider" | "cloud-pick" | "switch") => {
     cloudFormBack = back
     setPhase("cloud-form")
   }
@@ -307,7 +307,10 @@ export function App() {
       setCloudModels(models)
       const saved = models.find((model) => model.baseURL === entry.baseURL && model.model === entry.model)
       if (cloudFormBack === "provider" && saved) chooseCloudModel(saved)
-      else setPhase("cloud-pick")
+      else if (cloudFormBack === "switch" && saved) {
+        store.setSwitchingModel(false)
+        applyCloudModel(saved)
+      } else setPhase("cloud-pick")
       store.showToast(`saved cloud model · ${entry.name ?? entry.model}`, "success")
     } catch (err) {
       store.showToast(`could not save cloud model: ${(err as Error).message}`, "error")
@@ -427,11 +430,38 @@ export function App() {
     })()
   }
 
-  const applyModel = (model: ModelInfo) => {
-    if (activeCloud) {
-      store.showToast("cloud model switching is not available yet", "warn")
+  // Switch to a configured cloud model mid-session. The next turn picks up the
+  // new endpoint/key automatically because options() reads activeCloud per call.
+  const applyCloudModel = (model: CloudModel) => {
+    if (busy()) {
+      store.showToast("busy — switch models when idle", "warn")
       return
     }
+    if (resolveCloudApiKey(model).length === 0) {
+      store.showToast(
+        `no API key for ${model.name} · set ${model.apiKeyEnv} or re-add the model with a key`,
+        "warn",
+      )
+      return
+    }
+    activeCloud = model
+    store.setProvider("cloud")
+    store.setModel(model.model)
+    store.setModelLimit(model.maxModelLen)
+    store.setModelStatus([])
+    store.setServerHealth(undefined)
+    store.setOmlxVersion(undefined)
+    store.showToast(`cloud · ${model.name}`, "info")
+  }
+
+  // Switch back to a local oMLX model mid-session (from a cloud model).
+  const applyLocalModel = (model: ModelInfo) => {
+    activeCloud = undefined
+    store.setProvider("omlx")
+    applyModel(model)
+  }
+
+  const applyModel = (model: ModelInfo) => {
     if (busy()) {
       store.showToast("busy — switch models when idle", "warn")
       return
@@ -444,10 +474,6 @@ export function App() {
   }
 
   const openModelPicker = () => {
-    if (activeCloud) {
-      store.showToast("cloud model switching is not available yet", "warn")
-      return
-    }
     store.setSwitchingModel(true)
   }
 
@@ -789,14 +815,16 @@ export function App() {
     store.recordCommand(spec.name)
     switch (spec.name) {
       case "model": {
-        if (activeCloud) {
-          store.showToast("cloud model switching is not available yet", "warn")
-          return
-        }
         if (arg.length > 0) {
-          const match = store.models().find((m) => m.id.toLowerCase().includes(arg.toLowerCase()))
-          if (match) applyModel(match)
-          else store.showToast(`no model matching “${arg}”`, "warn")
+          const resolved = resolveModelArgument(arg, store.models(), cloudModels())
+          if (resolved?.kind === "cloud") {
+            store.setSwitchingModel(false)
+            applyCloudModel(resolved.cloud)
+          } else if (resolved?.kind === "local") {
+            applyLocalModel(resolved.local)
+          } else {
+            store.showToast(`no model matching “${arg}”`, "warn")
+          }
         } else {
           openModelPicker()
         }
@@ -1816,8 +1844,14 @@ export function App() {
     setPhase("ready")
   }
 
-  const switchTo = (model: ModelInfo) => {
-    applyModel(model)
+  const switchTo = (choice: SwitchChoice) => {
+    if (choice.kind === "add") {
+      store.setSwitchingModel(false)
+      openCloudForm("switch")
+      return
+    }
+    if (choice.kind === "cloud") applyCloudModel(choice.model)
+    else applyLocalModel(choice.model)
     store.setSwitchingModel(false)
   }
 
@@ -1836,7 +1870,14 @@ export function App() {
             onSelectProvider={chooseProvider}
             onAddCloud={() => openCloudForm("cloud-pick")}
             onSaveCloud={saveCloudModel}
-            onCancelCloud={() => setPhase(cloudFormBack)}
+            onCancelCloud={() => {
+              if (cloudFormBack === "switch") {
+                // Mid-session: return to the switch-model picker, not startup.
+                store.setSwitchingModel(true)
+                return
+              }
+              setPhase(cloudFormBack)
+            }}
             baseURL={config.baseURL}
           />
         }
@@ -1898,7 +1939,13 @@ export function App() {
           </Show>
         }
       >
-        <SwitchModel baseURL={config.baseURL} apiKey={resolveApiKey()} onSelect={switchTo} />
+        <SwitchModel
+          baseURL={config.baseURL}
+          apiKey={resolveApiKey()}
+          cloudModels={cloudModels()}
+          currentCloud={activeCloud}
+          onSelect={switchTo}
+        />
       </Show>
       </Show>
     </box>

@@ -1,6 +1,6 @@
 import { DEFAULT_CONFIG } from "../src/config"
 import { assertAllowedURL, InsecureRemoteURL, LoopbackViolation } from "../src/guard"
-import { buildCloudModelConfig, cloudKeyAccount, configuredCloudModels, findCloudModel, resolveCloudApiKey } from "../src/providers"
+import { buildCloudModelConfig, cloudKeyAccount, configuredCloudModels, findCloudModel, resolveCloudApiKey, resolveModelArgument } from "../src/providers"
 import { friendlyError } from "../src/errors"
 
 let pass = 0
@@ -110,6 +110,33 @@ check(
   "local errors still name oMLX",
   friendlyError(new Error("fetch failed")).includes("oMLX"),
 )
+
+// --- /model argument resolution across local + cloud ---
+const localModels = [
+  { id: "qwen3-coder-30b" },
+  { id: "Ornith-1.5" },
+]
+const cloudSet = configuredCloudModels({
+  models: [
+    { name: "GPT", baseURL: "https://api.openai.com/v1", model: "gpt-4.1" },
+    { name: "Sonnet", baseURL: "https://openrouter.ai/api/v1", model: "claude-sonnet-4" },
+  ],
+})
+
+const byId = resolveModelArgument("gpt-4.1", localModels, cloudSet)
+check("cloud model id resolves to cloud", byId?.kind === "cloud" && byId.cloud.model === "gpt-4.1")
+const byName = resolveModelArgument("Sonnet", localModels, cloudSet)
+check("cloud display name resolves to cloud", byName?.kind === "cloud" && byName.cloud.model === "claude-sonnet-4")
+const byLocalId = resolveModelArgument("qwen3-coder-30b", localModels, cloudSet)
+check("local id resolves to local", byLocalId?.kind === "local" && byLocalId.local.id === "qwen3-coder-30b")
+const byLocalPartial = resolveModelArgument("ornith", localModels, cloudSet)
+check("local substring match is case-insensitive", byLocalPartial?.kind === "local" && byLocalPartial.local.id === "Ornith-1.5")
+check("unknown arg resolves to nothing", resolveModelArgument("nope", localModels, cloudSet) === undefined)
+check("empty arg resolves to nothing", resolveModelArgument("  ", localModels, cloudSet) === undefined)
+const cloudWins = resolveModelArgument("gpt-4.1", [{ id: "gpt-4.1-fake" }], cloudSet)
+check("cloud exact match wins over local", cloudWins?.kind === "cloud")
+const noCloud = resolveModelArgument("ornith", localModels, [])
+check("with no cloud models, local still resolves", noCloud?.kind === "local" && noCloud.local.id === "Ornith-1.5")
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail === 0 ? 0 : 1)

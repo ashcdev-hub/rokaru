@@ -9,6 +9,7 @@ import { streamChat, type ChatMessage, type ContentPart, type ToolCall, type Usa
 import { getTool, toolSchemas, type ToolContext } from "./tools"
 import { needsPermission, permissionKey } from "./permissions"
 import { redactSecrets } from "./redact"
+import { sanitizeTerminalText } from "./sanitize"
 import { clearWebAllowlist } from "./web"
 import { clearSnapshots } from "./undo"
 import { discoverSkills, invocableSkills, loadSkill, skillPermission } from "./skills"
@@ -492,8 +493,9 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
   const callImages = new Map<string, string[]>()
   let modified = false
   const capResult = (s: string) => {
+    const clean = sanitizeTerminalText(s)
     const cap = config.tools.maxResultChars
-    let out = s.length > cap ? `${s.slice(0, cap)}\n… (truncated ${s.length - cap} chars)` : s
+    let out = clean.length > cap ? `${clean.slice(0, cap)}\n… (truncated ${clean.length - cap} chars)` : clean
     const maxTokens = config.tools.maxResultTokens
     if (maxTokens > 0 && estimateTokens(out) > maxTokens) out = truncateToTokens(out, maxTokens)
     return out
@@ -821,7 +823,12 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
       store.setActiveTools(0)
 
       for (const call of ordered) {
-        history.push({ role: "tool", tool_call_id: call.id, name: call.name, content: results.get(call.id) ?? "" })
+        history.push({
+          role: "tool",
+          tool_call_id: call.id,
+          name: call.name,
+          content: sanitizeTerminalText(results.get(call.id) ?? ""),
+        })
       }
 
       // Any images a tool wanted the model to see come back as a user turn.

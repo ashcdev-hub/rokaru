@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { EMPTY_METRICS, type TurnMetrics } from "./metrics"
+import { sanitizeTerminalText } from "./sanitize"
 import type { HealthInfo, ModelInfo, ModelStatus } from "./omlx"
 import type { Theme } from "./theme"
 import type { Skill } from "./skills"
@@ -391,11 +392,17 @@ export function expandPasteBlocks(text: string): string {
 }
 
 export function addUserMessage(text: string, images?: string[]): void {
-  setMessages((prev) => [...prev, { id: nextId("user"), role: "user", parts: [{ kind: "text", text }], images }])
+  setMessages((prev) => [
+    ...prev,
+    { id: nextId("user"), role: "user", parts: [{ kind: "text", text: sanitizeTerminalText(text) }], images },
+  ])
 }
 
 export function addInfoMessage(text: string): void {
-  setMessages((prev) => [...prev, { id: nextId("info"), role: "info", parts: [{ kind: "text", text }] }])
+  setMessages((prev) => [
+    ...prev,
+    { id: nextId("info"), role: "info", parts: [{ kind: "text", text: sanitizeTerminalText(text) }] },
+  ])
 }
 
 export function startAssistantMessage(): string {
@@ -438,13 +445,15 @@ export function thinkingVisible(message: UIMessage): boolean {
 }
 
 export function appendText(id: string, kind: "text" | "reasoning", text: string): void {
+  const clean = sanitizeTerminalText(text)
+  if (clean.length === 0) return
   patchMessage(id, (m) => {
     const parts = [...m.parts]
     const last = parts[parts.length - 1]
     if (last && last.kind === kind) {
-      parts[parts.length - 1] = { kind, text: last.text + text }
+      parts[parts.length - 1] = { kind, text: last.text + clean }
     } else {
-      parts.push({ kind, text })
+      parts.push({ kind, text: clean })
     }
     return { ...m, parts }
   })
@@ -453,13 +462,15 @@ export function appendText(id: string, kind: "text" | "reasoning", text: string)
 // Streaming tokens land in a small buffer instead of rebuilding the transcript
 // on every flush. It is folded into the message parts at segment boundaries.
 export function appendStream(messageId: string, kind: StreamKind, text: string): void {
+  const clean = sanitizeTerminalText(text)
+  if (clean.length === 0) return
   const buffer = streamBuffer()
   if (buffer && buffer.messageId === messageId && buffer.kind === kind) {
-    setStreamBuffer({ ...buffer, text: buffer.text + text })
+    setStreamBuffer({ ...buffer, text: buffer.text + clean })
     return
   }
   commitStream()
-  setStreamBuffer({ messageId, kind, text })
+  setStreamBuffer({ messageId, kind, text: clean })
 }
 
 export function commitStream(): void {
@@ -472,18 +483,28 @@ export function commitStream(): void {
 export function addToolPart(id: string, toolId: string, name: string, args: string): void {
   patchMessage(id, (m) => ({
     ...m,
-    parts: [...m.parts, { kind: "tool", id: toolId, name, args, status: "pending", result: "" }],
+    parts: [
+      ...m.parts,
+      { kind: "tool", id: toolId, name, args: sanitizeTerminalText(args), status: "pending", result: "" },
+    ],
   }))
 }
 
-export function updateToolPart(
-  id: string,
-  toolId: string,
-  patch: Partial<Extract<Part, { kind: "tool" }>>,
-): void {
+type ToolPatch = Partial<Extract<Part, { kind: "tool" }>>
+
+function cleanToolPatch(patch: ToolPatch): ToolPatch {
+  const next: ToolPatch = { ...patch }
+  if (typeof next.args === "string") next.args = sanitizeTerminalText(next.args)
+  if (typeof next.result === "string") next.result = sanitizeTerminalText(next.result)
+  if (next.diff) next.diff = next.diff.map((line) => ({ ...line, text: sanitizeTerminalText(line.text) }))
+  return next
+}
+
+export function updateToolPart(id: string, toolId: string, patch: ToolPatch): void {
+  const clean = cleanToolPatch(patch)
   patchMessage(id, (m) => ({
     ...m,
-    parts: m.parts.map((p) => (p.kind === "tool" && p.id === toolId ? { ...p, ...patch } : p)),
+    parts: m.parts.map((p) => (p.kind === "tool" && p.id === toolId ? { ...p, ...clean } : p)),
   }))
 }
 
@@ -499,12 +520,13 @@ export function toggleToolExpanded(messageId: string, toolId: string): void {
 const LIVE_OUTPUT_CAP = 40_000
 
 export function appendToolOutput(messageId: string, toolId: string, chunk: string): void {
-  if (chunk.length === 0) return
+  const clean = sanitizeTerminalText(chunk)
+  if (clean.length === 0) return
   patchMessage(messageId, (m) => ({
     ...m,
     parts: m.parts.map((p) => {
       if (p.kind !== "tool" || p.id !== toolId) return p
-      const next = p.result.length >= LIVE_OUTPUT_CAP ? p.result : (p.result + chunk).slice(0, LIVE_OUTPUT_CAP)
+      const next = p.result.length >= LIVE_OUTPUT_CAP ? p.result : (p.result + clean).slice(0, LIVE_OUTPUT_CAP)
       return { ...p, result: next, live: true }
     }),
   }))

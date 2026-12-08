@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { buildSandboxProfile } from "../sandbox"
+import { sanitizeTerminalText } from "../sanitize"
 import { fileCache } from "./cache"
 import type { ToolDef } from "./types"
 
@@ -45,12 +46,12 @@ export const bashTool: ToolDef = {
       const timer = setTimeout(() => child.kill("SIGKILL"), DEFAULT_TIMEOUT_MS)
 
       child.stdout.on("data", (chunk) => {
-        const text = chunk.toString()
+        const text = sanitizeTerminalText(chunk.toString())
         stdout += text
         ctx.onOutput?.(text)
       })
       child.stderr.on("data", (chunk) => {
-        const text = chunk.toString()
+        const text = sanitizeTerminalText(chunk.toString())
         stderr += text
         ctx.onOutput?.(text)
       })

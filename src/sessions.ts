@@ -28,6 +28,7 @@ import type { SessionsConfig } from "./config"
 import { EMPTY_METRICS, type TurnMetrics } from "./metrics"
 import type { ChatMessage } from "./omlx"
 import { redactSecrets } from "./redact"
+import { sanitizeTerminalText } from "./sanitize"
 import type { Mode, TodoItem, UIMessage } from "./store"
 
 export const SESSION_SCHEMA_VERSION = 1
@@ -224,12 +225,12 @@ function redactMessage(message: UIMessage): UIMessage {
   return {
     ...message,
     parts: message.parts.map((part) => {
-      if (part.kind !== "tool") return { ...part, text: redactSecrets(part.text) }
+      if (part.kind !== "tool") return { ...part, text: sanitizeTerminalText(redactSecrets(part.text)) }
       return {
         ...part,
-        args: redactSecrets(part.args),
-        result: redactSecrets(part.result),
-        diff: part.diff?.map((line) => ({ ...line, text: redactSecrets(line.text) })),
+        args: sanitizeTerminalText(redactSecrets(part.args)),
+        result: sanitizeTerminalText(redactSecrets(part.result)),
+        diff: part.diff?.map((line) => ({ ...line, text: sanitizeTerminalText(redactSecrets(line.text)) })),
         live: false,
       }
     }),
@@ -244,10 +245,13 @@ function normalizeMessage(message: UIMessage): UIMessage {
       part.kind === "tool"
         ? {
             ...part,
+            args: sanitizeTerminalText(part.args),
+            result: sanitizeTerminalText(part.result),
+            diff: part.diff?.map((line) => ({ ...line, text: sanitizeTerminalText(line.text) })),
             live: false,
             status: part.status === "running" || part.status === "pending" ? "error" : part.status,
           }
-        : { ...part },
+        : { ...part, text: sanitizeTerminalText(part.text) },
     ),
     images: message.images ? message.images.filter((image) => image.length <= MAX_IMAGE_CHARS) : undefined,
   }

@@ -3,6 +3,18 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.20.2] - 2026-12-08
+
+### Fixed
+
+- **Native render crash on transcripts containing control bytes.** Upgraded
+  `@opentui/core` and `@opentui/solid` to `0.5.17`, which includes the upstream
+  fix for the glyph-at-column-−1 out-of-bounds crash in the text buffer.
+  rokaru also strips raw escape sequences, NULs and other C0 control bytes from
+  tool output and from loaded transcripts before they reach the renderer, so a
+  captured terminal frame or crash dump in a tool result can no longer take the
+  UI down.
+
 ## [0.20.1] - 2026-12-04
 
 ### Added

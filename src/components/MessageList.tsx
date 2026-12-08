@@ -5,6 +5,7 @@ import type { ScrollBoxRenderable } from "@opentui/core"
 import { getTheme, sg } from "../theme"
 import { Markdown } from "./Markdown"
 import { DiffView } from "./Code"
+import { wrapText } from "../wrapText"
 import { FadeIn, Spinner, ThinkingDots } from "./anim"
 import { decorateAssistant } from "../highlight"
 import { getTool } from "../tools"
@@ -40,6 +41,11 @@ const COLLAPSE_LINES = 10
 const COLLAPSE_CHARS = 800
 
 let transcriptBox: ScrollBoxRenderable | undefined
+
+// Width of the transcript scrollbox, kept reactive so tool output can be wrapped
+// to the column it actually renders in (rather than guessing from the terminal
+// width minus a sidebar that may or may not be present).
+const [transcriptWidth, setTranscriptWidth] = createSignal(0)
 
 export function scrollTranscriptToMessage(index: number): number {
   const box = transcriptBox
@@ -283,6 +289,7 @@ function StreamingCursor() {
 
 function ToolView(props: { message: UIMessage; part: Extract<Part, { kind: "tool" }> }) {
   const part = props.part
+  const dims = useTerminalDimensions()
   const header = () => toolHeader(part.name, part.args)
   const expanded = () => Boolean(part.expanded) || expandTools()
 
@@ -335,13 +342,26 @@ function ToolView(props: { message: UIMessage; part: Extract<Part, { kind: "tool
 
   // While a tool is streaming its output (e.g. a long bash run), show the tail
   // so the newest lines are visible; otherwise collapse the head as before.
+  // The visible text is wrapped to the panel width first: very long lines can
+  // otherwise be under-measured by the renderer and overlap the next element.
+  // Horizontal chrome inside the scrollbox: scroll padding + message padding +
+  // tool border + tool padding, with a small safety margin so the renderer never
+  // has to re-wrap (which is the path that under-measures long lines).
+  const resultWidth = () => {
+    const boxWidth = transcriptWidth()
+    const base = boxWidth > 0 ? boxWidth : (dims()?.width ?? 80) - sidebarCols()
+    return Math.max(20, base - 9)
+  }
   const visibleResult = () => {
     const text = result()
-    if (part.status === "running" && part.live) {
-      const lines = text.split("\n")
-      return lines.length > COLLAPSE_LINES ? `…\n${lines.slice(-COLLAPSE_LINES).join("\n")}` : text
-    }
-    return collapse(text, COLLAPSE_LINES, expanded())
+    const shown =
+      part.status === "running" && part.live
+        ? (() => {
+            const lines = text.split("\n")
+            return lines.length > COLLAPSE_LINES ? `…\n${lines.slice(-COLLAPSE_LINES).join("\n")}` : text
+          })()
+        : collapse(text, COLLAPSE_LINES, expanded())
+    return wrapText(shown, resultWidth())
   }
 
   return (
@@ -664,6 +684,10 @@ export function MessageList() {
     <scrollbox
       ref={(el: ScrollBoxRenderable) => {
         transcriptBox = el
+        if (el) {
+          setTranscriptWidth(el.width)
+          el.onSizeChange = () => setTranscriptWidth(el.width)
+        }
         // Hide the built-in scrollbar: keyboard scrolling and /find cover
         // navigation, and the transcript reads cleaner without it.
         const bar = (el as unknown as { verticalScrollBar?: { visible: boolean } }).verticalScrollBar

@@ -4,6 +4,12 @@
 // glyph at column -1), so strip them before anything reaches the store or a
 // saved transcript. Printable text, newlines and tabs are preserved.
 
+// Carriage return, vertical tab and form feed are line breaks in terminal
+// output. Normalise them to plain newlines instead of deleting them: progress
+// and overwrite output (`\r`, `\v`, `\f`) would otherwise collapse into one
+// mashed line once the control bytes are stripped.
+const LINE_BREAKS = /\r\n?|[\u000b\u000c]/g
+
 // CSI: ESC [ params intermediates final
 const CSI = /\u001b\[[0-?]*[ -/]*[@-~]/g
 // OSC: ESC ] ... (BEL | ST)
@@ -15,5 +21,5 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
 export function sanitizeTerminalText(text: string): string {
   if (text.length === 0) return text
-  return text.replace(OSC, "").replace(CSI, "").replace(ESC, "").replace(CONTROL, "")
+  return text.replace(LINE_BREAKS, "\n").replace(OSC, "").replace(CSI, "").replace(ESC, "").replace(CONTROL, "")
 }

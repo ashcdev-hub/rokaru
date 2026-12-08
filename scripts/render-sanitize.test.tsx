@@ -16,7 +16,9 @@ store.updateToolPart(id, "call_1", {
 })
 store.setStatus("idle")
 
-const setup = await testRender(() => <MessageList />, { width: 70, height: 24 })
+// Tall enough for the (now correctly wrapped) 800-char collapsed tool result,
+// so the assistant text above it stays in view.
+const setup = await testRender(() => <MessageList />, { width: 70, height: 40 })
 await setup.flush()
 await new Promise((r) => setTimeout(r, 60))
 const frame = setup.captureCharFrame()

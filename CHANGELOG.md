@@ -3,6 +3,19 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.20.3] - 2026-12-08
+
+### Fixed
+
+- **Mangled transcript lines.** Carriage return, vertical tab and form feed in
+  captured terminal output are now turned into newlines instead of being
+  deleted, so progress/overwrite output (e.g. `10%\r55%\rdone`) no longer
+  collapses onto a single mashed line.
+- **Long tool output overflowing the panel.** Tool results are wrapped to the
+  transcript's actual width before rendering, so very long lines are no longer
+  under-measured by the renderer and can't overlap the next element or spill
+  past the card.
+
 ## [0.20.2] - 2026-12-08
 
 ### Fixed

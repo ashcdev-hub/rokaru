@@ -5,6 +5,7 @@ import * as store from "../src/store"
 
 const HAS_CTRL = /[\u0000-\u0008\u000b-\u001f\u007f]/
 
+store.setExpandTools(false)
 store.addUserMessage("render a transcript with captured terminal output")
 const id = store.startAssistantMessage()
 store.appendStream(id, "text", "\u001b[?1002h\u001b[?1003h\u001b[14t captured\u0000 frame answer\u0007 text")

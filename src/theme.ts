@@ -23,22 +23,22 @@ export interface Theme {
 // addCustomTheme (session-only, like the rest of rokaru).
 const BUILTIN_THEMES: Record<string, Theme> = {
   onyx: {
-    text: "#ffffff",
-    body: "#c9d1d9",
-    dim: "#8b93a1",
-    good: "#7bd88f",
-    warn: "#ffca85",
-    bad: "#ff6b6b",
-    track: "#4c5566",
-    accent: "#eab308",
-    blue: "#4a9eff",
-    tool: "#c792ea",
-    build: "#eab308",
-    plan: "#7fd4ff",
-    meter: "#c792ea",
-    background: "#0a0d12",
-    panelBg: "#0f1319",
-    panelBorder: "#2b3543",
+    text: "#e8e9eb",
+    body: "#c6c9cf",
+    dim: "#8b9096",
+    good: "#7aa87e",
+    warn: "#c8a468",
+    bad: "#c96a6a",
+    track: "#3c4046",
+    accent: "#c19a3f",
+    blue: "#6f9fd7",
+    tool: "#a48ec0",
+    build: "#c19a3f",
+    plan: "#7db3cc",
+    meter: "#a48ec0",
+    background: "#0b0c0e",
+    panelBg: "#121317",
+    panelBorder: "#262a30",
   },
   graphite: {
     text: "#e6edf3",
@@ -262,6 +262,156 @@ export function themeNames(): string[] {
 
 export function getTheme(): Theme {
   return THEMES[themeName()] ?? THEMES.onyx
+}
+
+export interface SemanticSyntax {
+  comment: string
+  keyword: string
+  string: string
+  number: string
+  function: string
+  type: string
+  variable: string
+  punctuation: string
+  operator: string
+}
+
+export interface SemanticMarkdown {
+  text: string
+  heading: string
+  link: string
+  linkText: string
+  code: string
+  blockQuote: string
+  strong: string
+  emph: string
+  listItem: string
+  listEnumeration: string
+  horizontalRule: string
+}
+
+export interface SemanticDiff {
+  added: string
+  removed: string
+  context: string
+  addedBg: string
+  removedBg: string
+  contextBg: string
+  lineNumber: string
+  addedLineNumberBg: string
+  removedLineNumberBg: string
+  hunkHeader: string
+}
+
+export interface SemanticTheme {
+  text: string
+  muted: string
+  faint: string
+  background: string
+  raised: string
+  raisedHigh: string
+  border: string
+  selectionBg: string
+  selectionFg: string
+  accent: string
+  success: string
+  warning: string
+  error: string
+  info: string
+  syntax: SemanticSyntax
+  markdown: SemanticMarkdown
+  diff: SemanticDiff
+}
+
+function parseHex(value: string): [number, number, number] | null {
+  const raw = value.trim().replace(/^#/, "")
+  if (!/^[0-9a-fA-F]+$/.test(raw)) return null
+  if (raw.length === 3) {
+    return [
+      parseInt(raw[0] + raw[0], 16),
+      parseInt(raw[1] + raw[1], 16),
+      parseInt(raw[2] + raw[2], 16),
+    ]
+  }
+  if (raw.length === 6 || raw.length === 8) {
+    return [
+      parseInt(raw.slice(0, 2), 16),
+      parseInt(raw.slice(2, 4), 16),
+      parseInt(raw.slice(4, 6), 16),
+    ]
+  }
+  return null
+}
+
+export function mixHex(a: string, b: string, t: number): string {
+  const ca = parseHex(a)
+  const cb = parseHex(b)
+  if (!ca || !cb) return a
+  const clamped = Math.min(1, Math.max(0, t))
+  const channel = (x: number, y: number) =>
+    Math.round(x + (y - x) * clamped)
+      .toString(16)
+      .padStart(2, "0")
+  return `#${channel(ca[0], cb[0])}${channel(ca[1], cb[1])}${channel(ca[2], cb[2])}`
+}
+
+export function deriveSemanticTheme(t: Theme): SemanticTheme {
+  return {
+    text: t.text,
+    muted: t.dim,
+    faint: mixHex(t.dim, t.background, 0.35),
+    background: t.background,
+    raised: t.panelBg,
+    raisedHigh: mixHex(t.panelBg, t.text, 0.06),
+    border: t.panelBorder,
+    selectionBg: mixHex(t.accent, t.background, 0.55),
+    selectionFg: t.text,
+    accent: t.accent,
+    success: t.good,
+    warning: t.warn,
+    error: t.bad,
+    info: t.blue,
+    syntax: {
+      comment: t.dim,
+      keyword: t.tool,
+      string: t.good,
+      number: t.warn,
+      function: t.blue,
+      type: t.accent,
+      variable: t.body,
+      punctuation: t.dim,
+      operator: t.blue,
+    },
+    markdown: {
+      text: t.body,
+      heading: t.accent,
+      link: t.blue,
+      linkText: t.blue,
+      code: t.good,
+      blockQuote: t.dim,
+      strong: t.text,
+      emph: t.text,
+      listItem: t.blue,
+      listEnumeration: t.warn,
+      horizontalRule: t.panelBorder,
+    },
+    diff: {
+      added: t.good,
+      removed: t.bad,
+      context: t.dim,
+      addedBg: mixHex(t.good, t.background, 0.78),
+      removedBg: mixHex(t.bad, t.background, 0.78),
+      contextBg: t.panelBg,
+      lineNumber: t.dim,
+      addedLineNumberBg: mixHex(t.good, t.panelBg, 0.7),
+      removedLineNumberBg: mixHex(t.bad, t.panelBg, 0.7),
+      hunkHeader: t.dim,
+    },
+  }
+}
+
+export function getSemanticTheme(): SemanticTheme {
+  return deriveSemanticTheme(getTheme())
 }
 
 export function activeThemeName(): string {

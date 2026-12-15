@@ -46,9 +46,9 @@ const frame = setup.captureCharFrame()
 console.log(frame)
 
 const checks: [string, boolean][] = [
-  ["user label", frame.includes("you")],
-  ["agent label", frame.includes("agent")],
-  ["tool icon+duration", frame.includes("✎") && frame.includes("1.2s")],
+  ["user message rendered", frame.includes("update the readme tools section")],
+  ["agent message rendered", frame.includes("Updated the")],
+  ["tool header+duration", frame.includes("Edit ~/dev/rokaru/README.md") && frame.includes("1.2s")],
   ["cache %", frame.includes("cache 84%")],
   ["elapsed FIELD", frame.includes("TIME") && frame.includes("4.2s")],
   ["git branch", frame.includes("⎇ main*")],

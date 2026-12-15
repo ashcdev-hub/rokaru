@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { useTimeline } from "@opentui/solid"
-import { getTheme, sg } from "../theme"
+import { getSemanticTheme, getTheme, sg } from "../theme"
 import { contextPercent, gitBranch, mcpServers, metrics, model, modelLimit, modelLoading, modelStatus, omlxVersion, promptTokens, provider, reduceMotion, serverHealth, sessionPersist, sessionStartedAt, sessionTitle, todos } from "../store"
 import { formatCompact, formatInt, formatRate, formatSeconds } from "../metrics"
 import { contextColour } from "../gradient"
@@ -25,19 +25,8 @@ function formatGB(bytes: number): string {
 
 function Panel(props: { title: string; children: any }) {
   return (
-    <box
-      flexDirection="column"
-      flexShrink={0}
-      marginBottom={1}
-      border
-      borderStyle="rounded"
-      borderColor={getTheme().track}
-      backgroundColor={getTheme().panelBg}
-      title={props.title}
-      titleColor={getTheme().text}
-      paddingLeft={1}
-      paddingRight={1}
-    >
+    <box flexDirection="column" flexShrink={0} marginBottom={1}>
+      <text fg={getTheme().text}>{props.title}</text>
       {props.children}
     </box>
   )
@@ -45,7 +34,7 @@ function Panel(props: { title: string; children: any }) {
 
 function Field(props: { label: string; value: string; fg?: string }) {
   return (
-    <text fg={props.fg ?? getTheme().good}>
+    <text>
       <span {...sg(getTheme().dim)}>{props.label.padEnd(7)}</span>
       <span {...sg(props.fg ?? getTheme().good)}>{props.value}</span>
     </text>
@@ -53,6 +42,8 @@ function Field(props: { label: string; value: string; fg?: string }) {
 }
 
 export function Sidebar(props: { width?: number }) {
+  const sem = () => getSemanticTheme()
+
   const usageColour = () => {
     const pct = contextPercent()
     if (pct >= 90) return getTheme().bad
@@ -141,14 +132,14 @@ export function Sidebar(props: { width?: number }) {
 
   // Model residency from GET /v1/models/status (+ local warm-up state).
   const modelLine = () => {
-    if (provider() === "cloud") return model() ? `☁ ${model()}` : ""
-    if (modelLoading()) return "◌ loading…"
+    if (provider() === "cloud") return model() || ""
+    if (modelLoading()) return "loading…"
     const name = model()
     const entry = modelStatus().find((s) => s.id === name || s.alias === name)
-    if (!entry) return name ? `· ${name}` : ""
+    if (!entry) return name || ""
     const state = entry.loaded ? "ready" : entry.is_loading ? "loading…" : "idle"
     const size = formatGB(entry.actualSize)
-    const bits = [`◍ ${state}`]
+    const bits = [state]
     if (size) bits.push(size)
     if (entry.pinned) bits.push("pinned")
     return bits.join(" · ")
@@ -160,6 +151,9 @@ export function Sidebar(props: { width?: number }) {
       flexDirection="column"
       flexShrink={0}
       overflow="hidden"
+      border={["left"]}
+      borderStyle="single"
+      borderColor={sem().border}
       paddingLeft={1}
       paddingRight={1}
       paddingTop={1}
@@ -171,7 +165,7 @@ export function Sidebar(props: { width?: number }) {
         <span {...sg(getTheme().dim)}>{` v${VERSION}`}</span>
       </text>
       <Show when={sessionTitle()}>
-        <text fg={getTheme().dim}>{`▤ ${sessionTitle().slice(0, 28)}`}</text>
+        <text fg={getTheme().dim}>{sessionTitle().slice(0, 28)}</text>
       </Show>
       <text fg={getTheme().dim}>{sessionPersist() ? "saved locally · /sessions" : "private session (RAM-only)"}</text>
       <Show when={provider() === "cloud"}>
@@ -181,18 +175,26 @@ export function Sidebar(props: { width?: number }) {
         {(v) => <text fg={getTheme().dim}>{`oMLX v${v()}`}</text>}
       </Show>
       <Show when={sessionAge().length > 0}>
-        <text fg={getTheme().dim}>{`⏱ ${sessionAge()}`}</text>
+        <text fg={getTheme().dim}>{sessionAge()}</text>
       </Show>
       <Show when={gitBranch().length > 0}>
         <text fg={getTheme().dim}>{`⎇ ${gitBranch()}`}</text>
       </Show>
       <Show when={modelLine().length > 0}>
-        <text fg={provider() === "cloud" ? getTheme().accent : modelStatus().find((s) => s.id === model() || s.alias === model())?.loaded ? getTheme().good : getTheme().dim}>
+        <text
+          fg={
+            provider() === "cloud"
+              ? getTheme().accent
+              : modelStatus().find((s) => s.id === model() || s.alias === model())?.loaded
+                ? getTheme().good
+                : getTheme().dim
+          }
+        >
           {modelLine()}
         </text>
       </Show>
       <Show when={provider() !== "cloud" && serverHealth()?.loading}>
-        <text fg={getTheme().warn}>oMLX loading models…</text>
+        <text fg={sem().warning}>oMLX loading models…</text>
       </Show>
 
       <box flexDirection="column" marginTop={1}>
@@ -262,7 +264,13 @@ export function Sidebar(props: { width?: number }) {
             <For each={todos()}>
               {(todo) => (
                 <text
-                  fg={todo.status === "completed" ? getTheme().dim : todo.status === "in_progress" ? getTheme().accent : getTheme().text}
+                  fg={
+                    todo.status === "completed"
+                      ? getTheme().dim
+                      : todo.status === "in_progress"
+                        ? getTheme().accent
+                        : getTheme().text
+                  }
                 >
                   {`${todo.status === "completed" ? "[✓]" : todo.status === "in_progress" ? "[•]" : "[ ]"} ${todo.content}`}
                 </text>

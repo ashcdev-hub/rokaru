@@ -17,14 +17,17 @@ store.appendText(id, "text", "Sure — done.\n")
 
 const setup = await testRender(() => <ChatView onSubmit={() => {}} inputHeight={5} />, { width: 100, height: 26 })
 await setup.flush()
+// Native markdown renders asynchronously; give it time to land the chunks.
+await new Promise((r) => setTimeout(r, 700))
+await setup.flush()
 const frame = setup.captureCharFrame()
 console.log(frame)
 
 const checks: [string, boolean][] = [
-  ["user label present", frame.includes("you")],
-  ["agent label present", frame.includes("agent")],
+  ["user message present", frame.includes("do a thing")],
+  ["agent message present", frame.includes("Sure")],
   ["sidebar renders", frame.includes("rokaru") && frame.includes("Session Context")],
-  ["session timer shows", frame.includes("⏱")],
+  ["session timer shows", frame.includes("1m")],
 ]
 const ok = checks.every(([, v]) => v)
 for (const [name, v] of checks) console.log(`${v ? "PASS" : "FAIL"}  ${name}`)

@@ -1,25 +1,21 @@
 /** @jsxImportSource @opentui/solid */
 import { For, Index, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
-import { useTerminalDimensions } from "@opentui/solid"
+import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import type { ScrollBoxRenderable } from "@opentui/core"
-import { getTheme, sg } from "../theme"
-import { Markdown } from "./Markdown"
-import { DiffView } from "./Code"
+import { getSemanticTheme, getTheme, sg } from "../theme"
 import { wrapText } from "../wrapText"
-import { FadeIn, Spinner, ThinkingDots } from "./anim"
-import { decorateAssistant } from "../highlight"
+import { toUnifiedDiff } from "../diff"
+import { getSyntaxStyle, filetypeForPath } from "../syntaxStyle"
+import { Spinner, ThinkingDots } from "./anim"
 import { getTool } from "../tools"
-import { copyToClipboard } from "../clipboard"
 import { Pill, truncateLabel } from "./ui"
 import {
   expandTools,
   findNav,
-  isTurnCollapsed,
   messages,
   requestCommand,
   setInputPrefill,
   setPalette,
-  showToast,
   sidebarCols,
   status,
   streamBuffer,
@@ -27,12 +23,11 @@ import {
   todos,
   toggleThinking,
   toggleToolExpanded,
-  toggleTurn,
   workspace,
 } from "../store"
 import type { Part, StreamKind, UIMessage } from "../store"
 import { transcriptWindow } from "../transcriptWindow"
-import { groupTurns, turnSummary, type TurnGroup } from "../turns"
+import { groupTurns } from "../turns"
 
 const COLLAPSE_LINES = 10
 // Tool results are frequently one enormous line (a JSON blob from an MCP log or
@@ -107,18 +102,13 @@ function formatDuration(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-function statusColour(s: Extract<Part, { kind: "tool" }>["status"]): string {
-  switch (s) {
-    case "ok":
-      return getTheme().panelBorder
-    case "error":
-      return getTheme().bad
-    case "denied":
-      return getTheme().warn
-    case "running":
-      return getTheme().accent
-    default:
-      return getTheme().panelBorder
+// Don't toggle expandable rows when the user is dragging a text selection.
+function selectionActive(renderer: ReturnType<typeof useRenderer>): boolean {
+  try {
+    const selected = renderer.getSelection()?.getSelectedText()
+    return Boolean(selected && selected.length > 0)
+  } catch {
+    return false
   }
 }
 
@@ -163,16 +153,23 @@ function toolHeader(name: string, argsRaw: string): { lead: string; text: string
 }
 
 function AssistantText(props: { text: string; streaming: boolean }) {
+  const sem = () => getSemanticTheme()
+  const syntaxStyle = createMemo(() => getSyntaxStyle())
   return (
     <Show
       when={!props.streaming}
-      fallback={
-        <box backgroundColor={getTheme().panelBg}>
-          <text fg={getTheme().body}>{props.text}</text>
-        </box>
-      }
+      fallback={<text fg={sem().markdown.text}>{props.text}</text>}
     >
-      <Markdown text={decorateAssistant(props.text)} />
+      <markdown
+        syntaxStyle={syntaxStyle()}
+        content={props.text}
+        fg={sem().markdown.text}
+        conceal={true}
+        concealCode={false}
+        streaming={false}
+        internalBlockMode="top-level"
+        tableOptions={{ style: "columns", borders: false }}
+      />
     </Show>
   )
 }
@@ -225,20 +222,6 @@ function groupParts(parts: Part[]): RenderItem[] {
   return items
 }
 
-// The plain text of a message, for click-to-copy and search highlighting.
-function messageText(message: UIMessage): string {
-  return message.parts
-    .map((part) =>
-      part.kind === "text" || part.kind === "reasoning"
-        ? part.text
-        : part.kind === "tool"
-          ? part.result
-          : "",
-    )
-    .join("\n")
-    .trim()
-}
-
 // Renders text with occurrences of the active /find query highlighted.
 function HighlightText(props: { text: string; fg: string; italic?: boolean }) {
   const query = () => findNav()?.query?.trim() ?? ""
@@ -265,12 +248,12 @@ function HighlightText(props: { text: string; fg: string; italic?: boolean }) {
     <text fg={props.fg}>
       <Show when={props.italic} fallback={
         <For each={pieces()}>
-          {(piece) => <span {...sg(piece.hit ? getTheme().background : props.fg, piece.hit ? getTheme().warn : undefined)}>{piece.hit ? <b>{piece.text}</b> : piece.text}</span>}
+          {(piece) => <span {...sg(piece.hit ? getTheme().background : props.fg, piece.hit ? getTheme().warn : "transparent")}>{piece.hit ? <b>{piece.text}</b> : piece.text}</span>}
         </For>
       }>
         <i>
           <For each={pieces()}>
-            {(piece) => <span {...sg(piece.hit ? getTheme().background : props.fg, piece.hit ? getTheme().warn : undefined)}>{piece.hit ? <b>{piece.text}</b> : piece.text}</span>}
+            {(piece) => <span {...sg(piece.hit ? getTheme().background : props.fg, piece.hit ? getTheme().warn : "transparent")}>{piece.hit ? <b>{piece.text}</b> : piece.text}</span>}
           </For>
         </i>
       </Show>
@@ -284,42 +267,197 @@ function StreamingCursor() {
     const id = setInterval(() => setOn((v) => !v), 480)
     onCleanup(() => clearInterval(id))
   })
-  return <text fg={getTheme().accent}>{on() ? "▌" : " "}</text>
+  return <text fg={getSemanticTheme().muted}>{on() ? "▌" : " "}</text>
 }
 
-function ToolView(props: { message: UIMessage; part: Extract<Part, { kind: "tool" }> }) {
-  const part = props.part
-  const dims = useTerminalDimensions()
-  const header = () => toolHeader(part.name, part.args)
-  const expanded = () => Boolean(part.expanded) || expandTools()
-
-  // The question header already restates the question, so the stored `Q: …`
-  // result line would duplicate it; show just the answer in the transcript.
-  const result = () => {
-    if (part.name === "question" && part.result.startsWith("Q: ")) {
-      const newline = part.result.indexOf("\n")
-      if (newline >= 0) return part.result.slice(newline + 1).trimStart()
-    }
-    return part.result
+function toolSuffix(part: Extract<Part, { kind: "tool" }>): string {
+  const bits: string[] = []
+  if (part.status === "error") bits.push("failed")
+  else if (part.status === "denied") bits.push("denied")
+  if (part.durationMs !== undefined && part.status !== "denied" && part.status !== "running") {
+    bits.push(formatDuration(part.durationMs))
   }
+  if (part.status === "running") bits.push("ctrl+x cancel")
+  return bits.length > 0 ? `  ${bits.join(" · ")}` : ""
+}
+
+// The question header already restates the question, so the stored `Q: …`
+// result line would duplicate it; show just the answer in the transcript.
+function toolResult(part: Extract<Part, { kind: "tool" }>): string {
+  if (part.name === "question" && part.result.startsWith("Q: ")) {
+    const newline = part.result.indexOf("\n")
+    if (newline >= 0) return part.result.slice(newline + 1).trimStart()
+  }
+  return part.result
+}
+
+function BlockTool(props: { part: Extract<Part, { kind: "tool" }>; tight?: boolean }) {
+  const part = props.part
+  const sem = () => getSemanticTheme()
+  const dims = useTerminalDimensions()
+  const syntaxStyle = createMemo(() => getSyntaxStyle())
+  const header = () => toolHeader(part.name, part.args)
+  const path = () => parseArgs(part.args).path as string | undefined
+  const unified = () => toUnifiedDiff(part.diff ?? [], path(), path())
+  const width = () => dims()?.width ?? 80
+  return (
+    <box
+      flexDirection="column"
+      backgroundColor={sem().raised}
+      marginTop={props.tight ? 0 : 1}
+      paddingLeft={1}
+      paddingRight={1}
+    >
+      <box flexDirection="row">
+        <text fg={sem().text}>{header().text}</text>
+        <text fg={sem().faint}>{toolSuffix(part)}</text>
+      </box>
+      <diff
+        syntaxStyle={syntaxStyle()}
+        diff={unified()}
+        filetype={filetypeForPath(path())}
+        view={width() > 120 ? "split" : "unified"}
+        wrapMode="word"
+        showLineNumbers={true}
+        addedBg={sem().diff.addedBg}
+        removedBg={sem().diff.removedBg}
+        contextBg={sem().diff.contextBg}
+        lineNumberFg={sem().diff.lineNumber}
+        addedLineNumberBg={sem().diff.addedLineNumberBg}
+        removedLineNumberBg={sem().diff.removedLineNumberBg}
+        addedSignColor={sem().diff.added}
+        removedSignColor={sem().diff.removed}
+        selectionBg={sem().selectionBg}
+        selectionFg={sem().selectionFg}
+      />
+    </box>
+  )
+}
+
+function InlineTool(props: {
+  message: UIMessage
+  part: Extract<Part, { kind: "tool" }>
+  tight?: boolean
+  grouped?: boolean
+}) {
+  const part = props.part
+  const sem = () => getSemanticTheme()
+  const dims = useTerminalDimensions()
+  const renderer = useRenderer()
+  const [hovered, setHovered] = createSignal(false)
+  const header = () => toolHeader(part.name, part.args)
+  const expanded = () =>
+    props.grouped ? Boolean(part.expanded) : Boolean(part.expanded) || expandTools()
+  const result = () => toolResult(part)
+  const showsLiveTail = () => part.status === "running" && Boolean(part.live)
+
+  // While a tool is streaming its output (e.g. a long bash run), show the tail
+  // so the newest lines are visible; otherwise only show the body when expanded.
+  // The visible text is wrapped to the panel width first: very long lines can
+  // otherwise be under-measured by the renderer and overlap the next element.
+  // Horizontal chrome inside the scrollbox: scroll padding + message padding +
+  // body indent, with a small safety margin so the renderer never has to
+  // re-wrap (which is the path that under-measures long lines).
+  const resultWidth = () => {
+    const boxWidth = transcriptWidth()
+    const base = boxWidth > 0 ? boxWidth : (dims()?.width ?? 80) - sidebarCols()
+    return Math.max(20, base - 6)
+  }
+  const bodyVisible = () => {
+    if (result().length === 0) return false
+    if (expanded()) return true
+    return !props.grouped && showsLiveTail()
+  }
+  const visibleResult = () => {
+    const text = result()
+    let shown: string
+    if (expanded()) {
+      shown = collapse(text, COLLAPSE_LINES, true)
+    } else if (!props.grouped && showsLiveTail()) {
+      const lines = text.split("\n")
+      shown = lines.length > COLLAPSE_LINES ? `…\n${lines.slice(-COLLAPSE_LINES).join("\n")}` : text
+    } else {
+      return ""
+    }
+    return wrapText(shown, resultWidth())
+  }
+  const toggle = () => {
+    if (selectionActive(renderer)) return
+    toggleToolExpanded(props.message.id, part.id)
+  }
+  const headerFg = () =>
+    part.status === "error" ? sem().error : hovered() ? sem().text : sem().muted
+  const bodyFg = () =>
+    part.status === "error" ? sem().error : part.status === "denied" ? sem().warning : sem().muted
+
+  return (
+    <box
+      flexDirection="column"
+      marginTop={props.tight ? 0 : 1}
+      onMouseDown={toggle}
+      onMouseOver={() => setHovered(true)}
+      onMouseOut={() => setHovered(false)}
+    >
+      <box flexDirection="row">
+        <Show when={props.grouped}>
+          <text fg={sem().faint}>{"↳ "}</text>
+        </Show>
+        <Show
+          when={part.status === "running"}
+          fallback={
+            <text
+              fg={
+                part.status === "error"
+                  ? sem().error
+                  : part.status === "denied"
+                    ? sem().warning
+                    : sem().muted
+              }
+            >
+              {`${part.status === "error" || part.status === "denied" ? "✗" : part.status === "ok" ? "✓" : "·"} `}
+            </text>
+          }
+        >
+          <Spinner fg={sem().muted} />
+          <text fg={sem().muted}>{" "}</text>
+        </Show>
+        <text fg={headerFg()}>{header().text}</text>
+        <text fg={sem().faint}>{toolSuffix(part)}</text>
+      </box>
+      <Show when={bodyVisible()}>
+        <box flexDirection="column" paddingLeft={2}>
+          <HighlightText text={visibleResult()} fg={bodyFg()} />
+        </box>
+      </Show>
+    </box>
+  )
+}
+
+function ToolView(props: {
+  message: UIMessage
+  part: Extract<Part, { kind: "tool" }>
+  tight?: boolean
+  grouped?: boolean
+}) {
+  const part = props.part
+  const sem = () => getSemanticTheme()
 
   if (part.name === "todo_write") {
     return (
-      <box
-        flexDirection="column"
-        marginTop={1}
-        border
-        borderStyle="rounded"
-        borderColor={getTheme().panelBorder}
-        backgroundColor={getTheme().panelBg}
-        paddingLeft={1}
-        paddingRight={1}
-      >
-        <text fg={getTheme().dim}>{`todos (${todos().filter((t) => t.status === "completed").length}/${todos().length})`}</text>
+      <box flexDirection="column" marginTop={1} paddingLeft={2}>
+        <text fg={sem().muted}>{`todos (${todos().filter((t) => t.status === "completed").length}/${todos().length})`}</text>
         <For each={todos()}>
           {(todo) => (
-            <text fg={todo.status === "completed" ? getTheme().dim : todo.status === "in_progress" ? getTheme().accent : getTheme().text}>
-              {`${todo.status === "completed" ? "☑" : todo.status === "in_progress" ? "▶" : "☐"} ${todo.content}`}
+            <text
+              fg={
+                todo.status === "completed"
+                  ? sem().faint
+                  : todo.status === "in_progress"
+                    ? sem().text
+                    : sem().muted
+              }
+            >
+              {`${todo.status === "completed" ? "✓" : todo.status === "in_progress" ? "›" : "○"} ${todo.content}`}
             </text>
           )}
         </For>
@@ -327,89 +465,18 @@ function ToolView(props: { message: UIMessage; part: Extract<Part, { kind: "tool
     )
   }
 
-  const suffix = () => {
-    const bits: string[] = []
-    if (part.status === "error") bits.push("failed")
-    else if (part.status === "denied") bits.push("denied")
-    if (part.durationMs !== undefined && part.status !== "denied" && part.status !== "running") {
-      bits.push(formatDuration(part.durationMs))
-    }
-    if (part.status === "running") bits.push("ctrl+x cancel")
-    return bits.length > 0 ? `  ${bits.join(" · ")}` : ""
+  if ((part.diff?.length ?? 0) > 0) {
+    return <BlockTool part={part} tight={props.tight} />
   }
 
-  const canExpand = () => (part.diff?.length ?? 0) > 0 || result().length > 0
-
-  // While a tool is streaming its output (e.g. a long bash run), show the tail
-  // so the newest lines are visible; otherwise collapse the head as before.
-  // The visible text is wrapped to the panel width first: very long lines can
-  // otherwise be under-measured by the renderer and overlap the next element.
-  // Horizontal chrome inside the scrollbox: scroll padding + message padding +
-  // tool border + tool padding, with a small safety margin so the renderer never
-  // has to re-wrap (which is the path that under-measures long lines).
-  const resultWidth = () => {
-    const boxWidth = transcriptWidth()
-    const base = boxWidth > 0 ? boxWidth : (dims()?.width ?? 80) - sidebarCols()
-    return Math.max(20, base - 9)
-  }
-  const visibleResult = () => {
-    const text = result()
-    const shown =
-      part.status === "running" && part.live
-        ? (() => {
-            const lines = text.split("\n")
-            return lines.length > COLLAPSE_LINES ? `…\n${lines.slice(-COLLAPSE_LINES).join("\n")}` : text
-          })()
-        : collapse(text, COLLAPSE_LINES, expanded())
-    return wrapText(shown, resultWidth())
-  }
-
-  return (
-    <box
-      flexDirection="column"
-      marginTop={1}
-      border
-      borderStyle="rounded"
-      borderColor={statusColour(part.status)}
-      backgroundColor={getTheme().panelBg}
-      paddingLeft={1}
-      paddingRight={1}
-      onMouseDown={() => toggleToolExpanded(props.message.id, part.id)}
-    >
-      <box flexDirection="row">
-        <Show when={canExpand()}>
-          <text fg={getTheme().dim}>{expanded() ? "▾ " : "▸ "}</text>
-        </Show>
-        <Show
-          when={part.status === "running"}
-          fallback={<text fg={header().colour}>{`${header().lead}  `}</text>}
-        >
-          <Spinner fg={header().colour} />
-          <text fg={header().colour}>{"  "}</text>
-        </Show>
-        <text fg={getTheme().text}>{header().text}</text>
-        <text fg={part.status === "error" ? getTheme().bad : getTheme().dim}>{suffix()}</text>
-      </box>
-      <Show
-        when={part.diff && part.diff.length > 0}
-        fallback={
-          <Show when={result().length > 0}>
-            <HighlightText
-              text={visibleResult()}
-              fg={part.status === "error" || part.status === "denied" ? getTheme().bad : getTheme().dim}
-            />
-          </Show>
-        }
-      >
-        <DiffView lines={part.diff!} />
-      </Show>
-    </box>
-  )
+  return <InlineTool message={props.message} part={part} tight={props.tight} grouped={props.grouped} />
 }
 
 function ToolGroupView(props: { message: UIMessage; parts: Extract<Part, { kind: "tool" }>[] }) {
   const first = () => props.parts[0]
-  const expanded = () => Boolean(first().expanded) || expandTools()
+  const sem = () => getSemanticTheme()
+  const renderer = useRenderer()
+  const expanded = () => Boolean(first().expanded)
   const running = () => props.parts.some((part) => part.status === "running")
   const errored = () => props.parts.some((part) => part.status === "error")
   const summary = () => {
@@ -417,32 +484,30 @@ function ToolGroupView(props: { message: UIMessage; parts: Extract<Part, { kind:
     const shown = labels.slice(0, 3).join(" · ")
     return labels.length > 3 ? `${shown} +${labels.length - 3}` : shown
   }
-  const borderColour = () =>
-    errored() ? getTheme().bad : running() ? getTheme().accent : getTheme().panelBorder
+  const toggle = () => {
+    if (selectionActive(renderer)) return
+    toggleToolExpanded(props.message.id, first().id)
+  }
   return (
-    <box
-      flexDirection="column"
-      marginTop={1}
-      border
-      borderStyle="rounded"
-      borderColor={borderColour()}
-      backgroundColor={getTheme().panelBg}
-      paddingLeft={1}
-      paddingRight={1}
-      onMouseDown={() => toggleToolExpanded(props.message.id, first().id)}
-    >
-      <box flexDirection="row">
-        <text fg={getTheme().dim}>{expanded() ? "▾ " : "▸ "}</text>
-        <Show when={running()} fallback={<text fg={getTheme().blue}>{"→  "}</text>}>
-          <Spinner fg={getTheme().blue} />
-          <text fg={getTheme().blue}>{"  "}</text>
+    <box flexDirection="column" marginTop={1}>
+      <box flexDirection="row" onMouseDown={toggle}>
+        <Show
+          when={running()}
+          fallback={
+            <text fg={errored() ? sem().error : sem().muted}>{`${errored() ? "✗" : "✓"} `}</text>
+          }
+        >
+          <Spinner fg={sem().muted} />
+          <text fg={sem().muted}>{" "}</text>
         </Show>
-        <text fg={getTheme().text}>{`${props.parts.length} read-only calls`}</text>
-        <text fg={getTheme().dim}>{`  ${summary()}`}</text>
+        <text fg={sem().muted}>{`${props.parts.length} read-only calls`}</text>
+        <text fg={sem().faint}>{`  ${summary()}`}</text>
       </box>
       <Show when={expanded()}>
         <box flexDirection="column">
-          <For each={props.parts}>{(part) => <ToolView message={props.message} part={part} />}</For>
+          <For each={props.parts}>
+            {(part) => <ToolView message={props.message} part={part} tight grouped />}
+          </For>
         </box>
       </Show>
     </box>
@@ -450,28 +515,26 @@ function ToolGroupView(props: { message: UIMessage; parts: Extract<Part, { kind:
 }
 
 function ThoughtView(props: { message: UIMessage; text: string }) {
+  const sem = () => getSemanticTheme()
+  const renderer = useRenderer()
   const expanded = () => thinkingVisible(props.message)
   const label = () => {
     const ms = props.message.thinkingMs
     return ms !== undefined ? `Thought: ${ms.toFixed(1)}s` : "Thinking…"
   }
+  const toggle = () => {
+    if (selectionActive(renderer)) return
+    toggleThinking(props.message.id)
+  }
   return (
-    <box
-      flexDirection="column"
-      marginTop={1}
-      border={["left"]}
-      borderStyle="rounded"
-      borderColor={getTheme().warn}
-      backgroundColor={getTheme().panelBg}
-      paddingLeft={1}
-      paddingRight={1}
-      onMouseDown={() => toggleThinking(props.message.id)}
-    >
-      <text fg={getTheme().warn}>
-        <span {...sg(getTheme().warn)}>{`${expanded() ? "▾" : "▸"} 🧠 ${label()}`}</span>
+    <box flexDirection="column" marginTop={1} paddingLeft={0} onMouseDown={toggle}>
+      <text fg={sem().muted}>
+        <i>{`${expanded() ? "▾" : "▸"} ${label()}`}</i>
       </text>
       <Show when={expanded()}>
-        <HighlightText text={props.text} fg={getTheme().dim} italic />
+        <box paddingLeft={1}>
+          <HighlightText text={props.text} fg={sem().faint} italic />
+        </box>
       </Show>
     </box>
   )
@@ -495,19 +558,6 @@ function StreamingPart(props: { message: UIMessage; kind: StreamKind; text: stri
   return <ThoughtView message={props.message} text={props.text} />
 }
 
-function Separator() {
-  const dims = useTerminalDimensions()
-  const width = () => Math.max(10, (dims()?.width ?? 80) - sidebarCols() - 4)
-  return <text fg={getTheme().panelBorder}>{"━".repeat(width())}</text>
-}
-
-function copyMessage(message: UIMessage): void {
-  const text = messageText(message)
-  if (text.length === 0) return
-  copyToClipboard(text)
-  showToast(message.role === "user" ? "copied your message" : "copied the reply")
-}
-
 function TurnMeta(props: { message: UIMessage }) {
   const label = () => {
     const at = props.message.startedAt
@@ -520,113 +570,82 @@ function TurnMeta(props: { message: UIMessage }) {
   }
   return (
     <Show when={label().length > 0}>
-      <text fg={getTheme().dim}>{label()}</text>
+      <text fg={getSemanticTheme().faint}>{label()}</text>
     </Show>
   )
 }
 
-function MessageView(props: { message: UIMessage; streaming: boolean; first: boolean }) {
+function MessageView(props: { message: UIMessage; streaming: boolean }) {
   const items = createMemo(() => groupParts(props.message.parts))
+  const sem = () => getSemanticTheme()
+  const [hovered, setHovered] = createSignal(false)
+  const isUser = () => props.message.role === "user"
+  const userStamp = () => {
+    const at = props.message.startedAt
+    if (!at) return ""
+    const time = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    return `You · ${time}`
+  }
   return (
-    <FadeIn>
-      <Show
-        when={props.message.role !== "info"}
-        fallback={
-          <box flexDirection="column" marginBottom={1} paddingLeft={1}>
-            <For each={props.message.parts}>
-              {(part) => <HighlightText text={part.kind === "text" ? part.text : ""} fg={getTheme().dim} />}
-            </For>
-          </box>
-        }
-      >
-        <Show when={props.message.role === "user" && !props.first}>
-          <box flexDirection="column" marginTop={1}>
-            <Separator />
-          </box>
-        </Show>
-        <box
-          id={`msg-${props.message.id}`}
-          flexDirection="column"
-          marginBottom={1}
-          border={["left"]}
-          borderStyle="rounded"
-          borderColor={props.message.role === "user" ? getTheme().accent : getTheme().blue}
-          backgroundColor={props.message.role === "user" ? getTheme().panelBg : undefined}
-          paddingLeft={1}
-          paddingRight={props.message.role === "user" ? 1 : 0}
-          paddingTop={props.message.role === "user" ? 1 : 0}
-          paddingBottom={props.message.role === "user" ? 1 : 0}
-        >
-          <box flexDirection="row" onMouseDown={() => copyMessage(props.message)}>
-            <Pill
-              label={props.message.role === "user" ? "you" : "agent"}
-              glyph={props.message.role === "user" ? "›" : "✦"}
-              fg={getTheme().background}
-              bg={props.message.role === "user" ? getTheme().accent : getTheme().blue}
-            />
-          </box>
-          <box flexDirection="column" paddingLeft={1}>
-            <For each={items()}>
-              {(item) =>
-                item.kind === "group" ? (
-                  <ToolGroupView message={props.message} parts={item.parts} />
-                ) : (
-                  <PartView message={props.message} part={item.part} streaming={props.streaming} />
-                )
-              }
-            </For>
-            <Show when={streamBuffer()?.messageId === props.message.id ? streamBuffer() : undefined}>
-              {(buffer) => <StreamingPart message={props.message} kind={buffer().kind} text={buffer().text} />}
-            </Show>
-            <Show when={props.message.images && props.message.images.length > 0}>
-              <box flexDirection="row">
-                <For each={props.message.images}>
-                  {(name) => (
-                    <Pill label={truncateLabel(name)} glyph="🖼" fg={getTheme().background} bg={getTheme().tool} />
-                  )}
-                </For>
-              </box>
-            </Show>
-            <Show when={props.streaming}>
-              <Show when={status() === "thinking"} fallback={<StreamingCursor />}>
-                <ThinkingDots />
-              </Show>
-            </Show>
-            <Show when={props.message.role === "assistant" && !props.streaming}>
-              <TurnMeta message={props.message} />
-            </Show>
-          </box>
+    <Show
+      when={props.message.role !== "info"}
+      fallback={
+        <box flexDirection="column" marginBottom={1} paddingLeft={1}>
+          <For each={props.message.parts}>
+            {(part) => <HighlightText text={part.kind === "text" ? part.text : ""} fg={sem().muted} />}
+          </For>
         </box>
-      </Show>
-    </FadeIn>
-  )
-}
-
-function TurnView(props: {
-  group: TurnGroup
-  expanded: boolean
-  defaultCollapsed: boolean
-  streamingId?: string
-  divider: boolean
-}) {
-  return (
-    <box flexDirection="column">
-      <Show when={props.divider}>
-        <Separator />
-      </Show>
-      <text onMouseDown={() => toggleTurn(props.group.key, props.defaultCollapsed)}>
-        <span {...sg(getTheme().dim)}>{props.expanded ? "▾ " : "▸ "}</span>
-        <span {...sg(getTheme().accent)}>{turnSummary(props.group.messages, formatDuration)}</span>
-        <Show when={!props.expanded}>
-          <span {...sg(getTheme().dim)}>{"   (click to expand)"}</span>
-        </Show>
-      </text>
-      <Show when={props.expanded}>
-        <For each={props.group.messages}>
-          {(message) => <MessageView message={message} streaming={props.streamingId === message.id} first={true} />}
+      }
+    >
+      <box
+        id={`msg-${props.message.id}`}
+        flexDirection="column"
+        marginBottom={1}
+        border={isUser() ? ["left"] : false}
+        borderStyle={isUser() ? "single" : undefined}
+        borderColor={isUser() ? sem().accent : undefined}
+        backgroundColor={isUser() && hovered() ? sem().raised : undefined}
+        paddingLeft={2}
+        paddingRight={1}
+        paddingTop={isUser() ? 1 : 0}
+        paddingBottom={isUser() ? 1 : 0}
+        onMouseOver={() => setHovered(true)}
+        onMouseOut={() => setHovered(false)}
+      >
+        <For each={items()}>
+          {(item) =>
+            item.kind === "group" ? (
+              <ToolGroupView message={props.message} parts={item.parts} />
+            ) : (
+              <PartView message={props.message} part={item.part} streaming={props.streaming} />
+            )
+          }
         </For>
-      </Show>
-    </box>
+        <Show when={streamBuffer()?.messageId === props.message.id ? streamBuffer() : undefined}>
+          {(buffer) => <StreamingPart message={props.message} kind={buffer().kind} text={buffer().text} />}
+        </Show>
+        <Show when={props.message.images && props.message.images.length > 0}>
+          <box flexDirection="row">
+            <For each={props.message.images}>
+              {(name) => (
+                <Pill label={truncateLabel(name)} fg={getTheme().background} bg={getTheme().tool} />
+              )}
+            </For>
+          </box>
+        </Show>
+        <Show when={props.streaming}>
+          <Show when={status() === "thinking"} fallback={<StreamingCursor />}>
+            <ThinkingDots />
+          </Show>
+        </Show>
+        <Show when={isUser() && userStamp().length > 0}>
+          <text fg={sem().faint}>{userStamp()}</text>
+        </Show>
+        <Show when={props.message.role === "assistant" && !props.streaming}>
+          <TurnMeta message={props.message} />
+        </Show>
+      </box>
+    </Show>
   )
 }
 
@@ -708,19 +727,11 @@ export function MessageList() {
         </text>
       </Show>
       <For each={groups()}>
-        {(group, index) => {
-          const defaultCollapsed = () => index() < groups().length - 1
-          const expanded = () => Boolean(findNav()) || !isTurnCollapsed(group.key, defaultCollapsed())
-          return (
-            <TurnView
-              group={group}
-              expanded={expanded()}
-              defaultCollapsed={defaultCollapsed()}
-              streamingId={streamingId()}
-              divider={index() > 0}
-            />
-          )
-        }}
+        {(group) => (
+          <For each={group.messages}>
+            {(message) => <MessageView message={message} streaming={streamingId() === message.id} />}
+          </For>
+        )}
       </For>
     </scrollbox>
   )

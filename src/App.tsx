@@ -99,9 +99,9 @@ export function App() {
   clearProxyEnv()
   const workspace = process.env.ROKARU_WORKSPACE || process.cwd()
 
-  // The sidebar hides below a width threshold and can be toggled with ctrl+b.
+  // The sidebar hides below a wider threshold (120 cols) and can be toggled with ctrl+b.
   createEffect(() => {
-    const wide = (dims()?.width ?? 80) >= 90
+    const wide = (dims()?.width ?? 80) >= 120
     store.setSidebarVisible(userSidebar() && wide)
   })
 
@@ -524,7 +524,7 @@ export function App() {
         "",
         "keys:  enter send · shift+enter newline · tab plan/build · esc interrupt",
         "       pgup/pgdn · shift+↑↓ scroll transcript · home/end top/bottom",
-        "       ctrl+r reasoning · ctrl+o expand tools · ctrl+y copy reply · ctrl+b sidebar",
+        "       ctrl+r reasoning · ctrl+o toggle tools · ctrl+y copy reply · ctrl+b sidebar",
         "       ctrl+a copy whole session · ctrl+x cancel running tool · ctrl+p commands · ctrl+c quit",
         "mouse: select any text to copy it to the clipboard",
       ].join("\n"),
@@ -1074,7 +1074,7 @@ export function App() {
     },
     {
       label: "expand/collapse tool output",
-      description: "expand every tool panel",
+      description: "toggle expanded tool output",
       category: "view",
       shortcut: "ctrl+o",
       run: () => {
@@ -1293,15 +1293,6 @@ export function App() {
   }
 
   const submit = (text: string) => {
-    const typing = store.questionTyping()
-    const pendingQuestion = store.question()
-    if (typing && pendingQuestion) {
-      const answer = text.trim()
-      if (answer.length === 0) return
-      inputHandle?.clear()
-      store.answerQuestion({ kind: "custom", text: answer })
-      return
-    }
     const full = text.trim()
     if (busy()) {
       queued = full
@@ -1684,11 +1675,12 @@ export function App() {
 
     const pendingQuestion = store.question()
     if (pendingQuestion) {
-      if (store.questionTyping()) {
+      if (store.questionEditing()) {
         if (key.name === "escape") {
           key.preventDefault()
-          store.setQuestionTyping(false)
+          store.setQuestionEditing(false)
         }
+        // Let the inline textarea handle enter/typing and keep swallowing app shortcuts.
         return
       }
       if (key.name === "up") {
@@ -1710,9 +1702,19 @@ export function App() {
         store.answerQuestion({ kind: "dismissed" })
         controller?.abort()
         store.showToast("question dismissed · stopped", "info")
+      } else if (
+        !key.ctrl &&
+        !key.meta &&
+        (key.name?.length ?? 0) === 1 &&
+        store.questionIndex() === pendingQuestion.options.length
+      ) {
+        // Typing on the custom row jumps straight into the inline editor with the char preserved.
+        key.preventDefault()
+        store.setQuestionCustomText(store.questionCustomText() + key.name)
+        store.setQuestionEditing(true)
       } else if (/^[1-9]$/.test(key.name ?? "")) {
         const row = Number(key.name) - 1
-        if (row < store.questionRowCount()) {
+        if (row < pendingQuestion.options.length) {
           key.preventDefault()
           store.selectQuestionRow(row)
         }

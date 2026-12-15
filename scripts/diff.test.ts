@@ -1,4 +1,4 @@
-import { diffLines } from "../src/diff"
+import { diffLines, toUnifiedDiff } from "../src/diff"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -19,6 +19,53 @@ check("edit: identical produces no diff", diffLines("same\n", "same\n").length =
 
 const added = diffLines("", "line1\nline2\n")
 check("new file: all additions", added.every((l) => l.kind === "add"))
+
+const unified = toUnifiedDiff(
+  diffLines("alpha\nbeta\ngamma\ndelta\nepsilon\n", "alpha\nBETA\ngamma\ndelta\nepsilon\n"),
+  "a.txt",
+  "b.txt",
+)
+const expectedUnified = [
+  "--- a/a.txt",
+  "+++ b/b.txt",
+  "@@ -1,4 +1,4 @@",
+  " alpha",
+  "-beta",
+  "+BETA",
+  " gamma",
+  " delta",
+  "",
+].join("\n")
+check("unified adapter: headers, counts and prefixes", unified === expectedUnified, JSON.stringify(unified))
+
+const manualUnified = toUnifiedDiff(
+  [
+    { kind: "ctx", text: "keep" },
+    { kind: "del", text: "old" },
+    { kind: "add", text: "new" },
+  ],
+  "x.md",
+)
+check(
+  "unified adapter: defaults and prefixes without line numbers",
+  manualUnified.startsWith("--- a/x.md\n+++ b/x.md\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n"),
+  JSON.stringify(manualUnified),
+)
+check("unified adapter: empty diff is empty", toUnifiedDiff([]) === "")
+
+const truncated = toUnifiedDiff(
+  [
+    { kind: "ctx", text: "first" },
+    { kind: "ctx", text: "⋯" },
+    { kind: "ctx", text: "… (diff truncated)" },
+  ],
+  "t.ts",
+)
+check(
+  "unified adapter: truncation markers stay context lines",
+  truncated.includes("\n first\n ⋯\n … (diff truncated)\n"),
+  JSON.stringify(truncated),
+)
 
 const dir = mkdtempSync(join(tmpdir(), "rokaru-diff-"))
 writeFileSync(join(dir, "f.txt"), "alpha\nbeta\ngamma\n")

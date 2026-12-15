@@ -3,6 +3,49 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.21.0] - 2026-12-15
+
+### Added
+
+- **Custom answers in the question tool.** The question panel now has an inline
+  custom-answer editor for both single-select and multi-select questions
+  (multi-select can accumulate custom answers). Typing jumps straight into the
+  editor, rows support mouse clicks, and Enter/Esc semantics are fixed.
+
+### Changed
+
+- **OpenCode-style session screen.** Turns and tools no longer collapse by
+  default: read-only tool groups stay as one-line summaries and `Ctrl+O` toggles
+  expansion. Pill headers, emoji-style glyphs and boxed tool cards are replaced
+  with inline tool rows, flat diff blocks and borderless reasoning/todos. The
+  sidebar is now borderless sections but keeps its colour-coded values: the
+  context meter grades green→amber→red with usage, and TTFT/TPS values are
+  coloured by health.
+- **Native markdown, code and diff rendering.** Assistant text, code and diffs
+  now use OpenTUI's native renderers with a theme-derived `SyntaxStyle`; the
+  custom Markdown/Code/syntax/highlight renderers are removed. Ordered lists,
+  links and tables render natively, and diffs switch to a split view on wide
+  terminals.
+- **Muted semantic theme layer.** A semantic theme layer derives the UI palette;
+  the default `onyx` theme is retuned, and custom themes remain compatible.
+- **Prompt panel and single-row statusline.** The prompt box border is coloured
+  by mode (muted amber for build, blue for plan) with a `build`/`plan · model`
+  footer inside the box, so the active mode is always visible. The statusline
+  below shows workspace/activity on the left and context/branch/perf on the
+  right. The sidebar auto-hides below 120 columns, and startup is toned down.
+
+### Fixed
+
+- **Statusline overflow at narrow widths.** The right side drops the `ctrl+p`
+  hint below 80 columns, while the left activity/prefill/workspace text
+  truncates to fit, so it no longer overlaps the right side.
+- **Selection fill stuck on question/permission rows.** Rows the cursor had
+  visited stayed filled with the selection colour (muted text on olive was
+  unreadable). Deselected rows now explicitly clear their background.
+- **Assistant messages inside a bordered box.** The unconditional border style
+  drew a full border around assistant messages despite `border={false}`; only
+  user messages get their left accent bar now.
+
 ## [0.20.3] - 2026-12-08
 
 ### Fixed

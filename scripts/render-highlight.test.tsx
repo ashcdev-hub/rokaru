@@ -20,7 +20,7 @@ store.appendText(
 
 const setup = await testRender(() => <ChatView onSubmit={() => {}} inputHeight={4} />, { width: 88, height: 26 })
 await setup.flush()
-await new Promise((r) => setTimeout(r, 300))
+await new Promise((r) => setTimeout(r, 800))
 await setup.flush()
 const frame = setup.captureCharFrame()
 console.log(frame.split("\n").slice(0, 20).join("\n"))
@@ -33,16 +33,16 @@ for (const line of cap.lines ?? []) {
     if (f) colours.add(`rgb(${f[0]},${f[1]},${f[2]})`)
   }
 }
-const hasWarn = colours.has("rgb(255,202,133)") // decorated number / bold
-const hasGreen = colours.has("rgb(123,216,143)") // inline code
+const hasStrong = colours.has("rgb(232,233,235)") // **bold** via native markdown strong style
+const hasGreen = colours.has("rgb(122,168,126)") // inline code
 const ok =
-  frame.includes("agent") &&
+  frame.includes("build took") &&
   !frame.includes("assistant") &&
   frame.includes("[✓] scan the inbox") &&
   frame.includes("[•] update the tracker") &&
   frame.includes("[ ] write the summary") &&
-  hasWarn &&
+  hasStrong &&
   hasGreen
-console.log(ok ? "PASS  agent label + sidebar todos + colours" : `FAIL  warn=${hasWarn} green=${hasGreen}`)
+console.log(ok ? "PASS  message + sidebar todos + colours" : `FAIL  strong=${hasStrong} green=${hasGreen}`)
 setup.renderer.destroy()
 process.exit(ok ? 0 : 1)

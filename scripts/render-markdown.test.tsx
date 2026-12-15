@@ -1,46 +1,50 @@
 /** @jsxImportSource @opentui/solid */
 import { testRender } from "@opentui/solid"
-import { Markdown } from "../src/components/Markdown"
+import { MessageList } from "../src/components/MessageList"
+import * as store from "../src/store"
 
+store.addUserMessage("show me the markdown")
+const id = store.startAssistantMessage()
 const md = [
   "# Heading one",
   "",
-  "A line with *italic* and **bold** and `code`.",
+  "A line with *italic* and **bold** and `code` and [docs](https://example.com).",
+  "",
+  "1. first item",
+  "2. second item",
   "",
   "```ts",
-  "const x: number = 42 // answer",
+  "const answer: number = 42",
   "```",
-  "",
-  "> a quoted line",
-  "",
-  "- first item",
-  "- second item",
   "",
   "| Model | Score |",
   "| --- | --- |",
   "| GPT | 9 |",
   "| Qwen | 8 |",
 ].join("\n")
+store.appendText(id, "text", md)
+store.setStatus("idle")
 
-const setup = await testRender(() => <Markdown text={md} />, { width: 60, height: 34 })
+const setup = await testRender(() => <MessageList />, { width: 70, height: 28 })
+await setup.flush()
+// Paragraphs/headings highlight asynchronously through the native renderer.
+await new Promise((r) => setTimeout(r, 400))
 await setup.flush()
 const frame = setup.captureCharFrame()
 console.log(frame)
-const lines = frame.split("\n")
 
-const headingAt = lines.findIndex((l) => l.includes("Heading one"))
 const checks: [string, boolean][] = [
-  ["heading", headingAt >= 0],
-  ["blank line after heading", headingAt >= 0 && lines[headingAt + 1]?.trim() === ""],
-  ["italic stripped", frame.includes("italic") && !frame.includes("*italic*")],
-  ["bold stripped", !frame.includes("**bold**")],
-  ["code fence", frame.includes("const x: number = 42")],
-  ["code line numbers", frame.includes("1 const x: number = 42")],
-  ["blockquote bar", frame.includes("│ a quoted line")],
-  ["list bullet", frame.includes("• first item") && frame.includes("• second item")],
-  ["table header", frame.includes("Model") && frame.includes("Score")],
-  ["table separator", frame.includes("┼")],
-  ["table row", frame.includes("GPT") && frame.includes("Qwen")],
+  ["heading text", frame.includes("Heading one")],
+  ["heading markup concealed", !frame.includes("# Heading")],
+  ["bold text", frame.includes("bold") && !frame.includes("**bold**")],
+  ["italic text", frame.includes("italic") && !frame.includes("*italic*")],
+  ["inline code", frame.includes("code") && !frame.includes("`code`")],
+  ["link label", frame.includes("docs")],
+  ["ordered list items", frame.includes("first item") && frame.includes("second item")],
+  ["ordered list markers", frame.includes("1.") && frame.includes("2.")],
+  ["fenced code line", frame.includes("const answer: number = 42") && !frame.includes("```")],
+  ["table header cells", frame.includes("Model") && frame.includes("Score")],
+  ["table body cells", frame.includes("GPT") && frame.includes("Qwen") && frame.includes("9") && frame.includes("8")],
 ]
 const ok = checks.every(([, v]) => v)
 for (const [name, v] of checks) console.log(`${v ? "PASS" : "FAIL"}  ${name}`)

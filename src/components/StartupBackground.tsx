@@ -1,8 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { For, createSignal, onCleanup, onMount } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
-import { getTheme } from "../theme"
-import { logoPalette } from "../ascii"
+import { getSemanticTheme } from "../theme"
 import { isClearedByCentre } from "../startupLayout"
 import { reduceMotion } from "../store"
 
@@ -27,17 +26,8 @@ function makeDrop(width: number, height: number, anywhere: boolean): Drop {
   }
 }
 
-function fadeColour(palette: string[], distance: number): string {
-  const t = getTheme()
-  if (palette.length >= 3) {
-    if (distance === 0) return palette[2]
-    if (distance === 1) return palette[1]
-    if (distance === 2) return palette[0]
-    return t.track
-  }
-  if (distance <= 1) return t.good
-  if (distance === 2) return t.dim
-  return t.track
+function rainColour(): string {
+  return getSemanticTheme().faint
 }
 
 // Digital "matrix rain": columns of glyphs falling with a fading trail. Rendered
@@ -56,7 +46,6 @@ export function StartupBackground(props: { clearRows?: number; clearCols?: numbe
   const pool = Math.max(16, Math.min(48, Math.round(width() / 2.5)))
   const ids = Array.from({ length: pool }, (_, i) => i)
   const trailOffsets = Array.from({ length: TRAIL + 1 }, (_, i) => i)
-  const palette = logoPalette()
 
   // Seed synchronously so the rain renderables are created *before* the content
   // layered on top of them (otherwise onMount would append them above it).
@@ -90,7 +79,7 @@ export function StartupBackground(props: { clearRows?: number; clearCols?: numbe
 
   return (
     <box position="absolute" top={0} left={0} width="100%" height="100%">
-      <For each={ids}>{(i) => <DropColumn drop={drops()[i]} offsets={trailOffsets} hidden={inCentre} palette={palette} />}</For>
+      <For each={ids}>{(i) => <DropColumn drop={drops()[i]} offsets={trailOffsets} hidden={inCentre} />}</For>
     </box>
   )
 }
@@ -99,7 +88,6 @@ function DropColumn(props: {
   drop: Drop | undefined
   offsets: number[]
   hidden: (x: number, y: number) => boolean
-  palette: string[]
 }) {
   return (
     <For each={props.offsets}>
@@ -110,7 +98,7 @@ function DropColumn(props: {
           return props.hidden(col, top()) ? -1 : col
         }
         return (
-          <text position="absolute" left={left()} top={top()} fg={fadeColour(props.palette, distance)}>
+          <text position="absolute" left={left()} top={top()} fg={rainColour()}>
             {props.drop?.glyphs[distance] ?? " "}
           </text>
         )

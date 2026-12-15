@@ -1,9 +1,9 @@
 /** @jsxImportSource @opentui/solid */
 import { For, Show, createMemo } from "solid-js"
-import { getTheme, sg } from "../theme"
-import { diffLines } from "../diff"
+import { getSemanticTheme, getTheme, sg } from "../theme"
+import { diffLines, toUnifiedDiff } from "../diff"
+import { filetypeForPath, getSyntaxStyle } from "../syntaxStyle"
 import { planReplace, REPLACE_MAX_FILES } from "../tools/replace"
-import { CodeLines, DiffView } from "./Code"
 import {
   PERMISSION_DECISIONS,
   permissionChoice,
@@ -53,13 +53,43 @@ function CommandPreview(props: { command: string }) {
   )
 }
 
+function DiffPreview(props: { path?: string; lines: ReturnType<typeof diffLines> }) {
+  const sem = () => getSemanticTheme()
+  return (
+    <diff
+      syntaxStyle={getSyntaxStyle()}
+      diff={toUnifiedDiff(props.lines, props.path, props.path)}
+      filetype={filetypeForPath(props.path)}
+      view="unified"
+      wrapMode="word"
+      showLineNumbers={true}
+      addedBg={sem().diff.addedBg}
+      removedBg={sem().diff.removedBg}
+      contextBg={sem().diff.contextBg}
+      lineNumberFg={sem().diff.lineNumber}
+      addedLineNumberBg={sem().diff.addedLineNumberBg}
+      removedLineNumberBg={sem().diff.removedLineNumberBg}
+      addedSignColor={sem().diff.added}
+      removedSignColor={sem().diff.removed}
+      selectionBg={sem().selectionBg}
+      selectionFg={sem().selectionFg}
+    />
+  )
+}
+
 function WritePreview(props: { path: string; content: string }) {
   const lines = props.content.split("\n")
   const shown = lines.slice(0, MAX_LINES)
   return (
     <>
       <text fg={getTheme().blue}>{`Write ${props.path}`}</text>
-      <CodeLines lines={shown} />
+      <code
+        syntaxStyle={getSyntaxStyle()}
+        content={shown.join("\n")}
+        filetype={filetypeForPath(props.path)}
+        conceal={false}
+        width="100%"
+      />
       <Show when={lines.length > shown.length}>
         <text fg={getTheme().dim}>{`… (${lines.length - shown.length} more lines)`}</text>
       </Show>
@@ -72,7 +102,7 @@ function EditPreview(props: { path: string; oldString: string; newString: string
   return (
     <>
       <text fg={getTheme().blue}>{`Edit ${props.path}`}</text>
-      <DiffView lines={all().slice(0, MAX_LINES)} />
+      <DiffPreview path={props.path} lines={all().slice(0, MAX_LINES)} />
       <Show when={all().length > MAX_LINES}>
         <text fg={getTheme().dim}>{`… (${all().length - MAX_LINES} more lines)`}</text>
       </Show>
@@ -107,7 +137,10 @@ function ReplacePreview(props: { args: any }) {
       </text>
       <Show when={files().length > 0}>
         <text fg={getTheme().dim}>{files()[0].path}</text>
-        <DiffView lines={diffLines(files()[0].before, files()[0].after).slice(0, MAX_LINES)} />
+        <DiffPreview
+          path={files()[0].path}
+          lines={diffLines(files()[0].before, files()[0].after).slice(0, MAX_LINES)}
+        />
       </Show>
       <Show when={files().length > 1}>
         <text fg={getTheme().dim}>{`… and ${files().length - 1} more file(s)`}</text>
@@ -124,7 +157,13 @@ function McpCallPreview(props: { args: any }) {
   return (
     <>
       <text fg={getTheme().meter}>{`MCP call  ${tool}`}</text>
-      <CodeLines lines={shown} />
+      <code
+        syntaxStyle={getSyntaxStyle()}
+        content={shown.join("\n")}
+        filetype="json"
+        conceal={false}
+        width="100%"
+      />
       <Show when={lines.length > shown.length}>
         <text fg={getTheme().dim}>{`… (${lines.length - shown.length} more lines)`}</text>
       </Show>
@@ -133,6 +172,7 @@ function McpCallPreview(props: { args: any }) {
 }
 
 export function PermissionBody(props: { request: PermissionRequest }) {
+  const sem = () => getSemanticTheme()
   const name = () => props.request.name
   const args = () => parseArgs(props.request.args)
 
@@ -147,18 +187,10 @@ export function PermissionBody(props: { request: PermissionRequest }) {
 
   return (
     <box flexDirection="column">
-      <box
-        flexDirection="column"
-        border
-        borderStyle="rounded"
-        borderColor={getTheme().warn}
-        backgroundColor={getTheme().panelBg}
-        title="permission"
-        titleColor={getTheme().warn}
-        paddingLeft={1}
-        paddingRight={1}
-      >
-        <text fg={getTheme().text}>{name()}</text>
+      <box flexDirection="column">
+        <text fg={sem().warning}>
+          <b>{name()}</b>
+        </text>
         <box
           flexDirection="column"
           border
@@ -208,7 +240,7 @@ export function PermissionBody(props: { request: PermissionRequest }) {
             <CommandPreview command={String(args().command ?? props.request.args)} />
           </Show>
         </box>
-        <text fg={getTheme().text}>{""}</text>
+        <text fg={sem().faint}>{""}</text>
         <For each={PERMISSION_DECISIONS}>
           {(decision, index) => {
             const selected = () => permissionChoice() === index()
@@ -216,17 +248,17 @@ export function PermissionBody(props: { request: PermissionRequest }) {
               <text>
                 <span
                   {...sg(
-                    selected() ? getTheme().background : getTheme().dim,
-                    selected() ? getTheme().good : getTheme().panelBg,
+                    selected() ? sem().selectionFg : sem().muted,
+                    selected() ? sem().selectionBg : "transparent",
                   )}
                 >
-                  {`${selected() ? " ▶ " : "   "}${labelFor(decision)} `}
+                  {`${selected() ? " › " : "   "}${labelFor(decision)} `}
                 </span>
               </text>
             )
           }}
         </For>
-        <text fg={getTheme().dim}>↑/↓ choose · enter confirm · y/a/A/n quick</text>
+        <text fg={sem().faint}>↑/↓ choose · enter confirm · y/a/A/n quick</text>
       </box>
     </box>
   )

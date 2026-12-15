@@ -1,9 +1,10 @@
 /** @jsxImportSource @opentui/solid */
 import { For, Show, createMemo } from "solid-js"
-import { getTheme, sg } from "../theme"
+import { getSemanticTheme, getTheme, sg } from "../theme"
 import { changesIndex, changesList } from "../store"
 import { diffForChange, sessionChanges } from "../undo"
-import { DiffView } from "./Code"
+import { toUnifiedDiff } from "../diff"
+import { filetypeForPath, getSyntaxStyle } from "../syntaxStyle"
 
 const MAX_DIFF_LINES = 14
 
@@ -47,7 +48,24 @@ export function ChangesPanel() {
             {(change) => (
               <box flexDirection="column" border borderStyle="rounded" borderColor={getTheme().panelBorder} paddingLeft={1} paddingRight={1}>
                 <text fg={getTheme().dim}>{change().path}</text>
-                <DiffView lines={diffForChange(change()).slice(0, MAX_DIFF_LINES)} />
+                <diff
+                  syntaxStyle={getSyntaxStyle()}
+                  diff={toUnifiedDiff(diffForChange(change()).slice(0, MAX_DIFF_LINES), change().path, change().path)}
+                  filetype={filetypeForPath(change().path)}
+                  view="unified"
+                  wrapMode="word"
+                  showLineNumbers={true}
+                  addedBg={getSemanticTheme().diff.addedBg}
+                  removedBg={getSemanticTheme().diff.removedBg}
+                  contextBg={getSemanticTheme().diff.contextBg}
+                  lineNumberFg={getSemanticTheme().diff.lineNumber}
+                  addedLineNumberBg={getSemanticTheme().diff.addedLineNumberBg}
+                  removedLineNumberBg={getSemanticTheme().diff.removedLineNumberBg}
+                  addedSignColor={getSemanticTheme().diff.added}
+                  removedSignColor={getSemanticTheme().diff.removed}
+                  selectionBg={getSemanticTheme().selectionBg}
+                  selectionFg={getSemanticTheme().selectionFg}
+                />
                 <Show when={diffForChange(change()).length > MAX_DIFF_LINES}>
                   <text fg={getTheme().dim}>{`… (${diffForChange(change()).length - MAX_DIFF_LINES} more lines)`}</text>
                 </Show>

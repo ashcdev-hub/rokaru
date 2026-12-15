@@ -83,3 +83,29 @@ export function diffLines(oldText: string, newText: string): DiffLine[] {
   if (oldText.length === 0) return newText.split("\n").map((text, i) => ({ kind: "add" as const, text, newLine: i + 1 }))
   return hunks(lcsOps(oldText.split("\n"), newText.split("\n")))
 }
+
+// Convert the structured diff into a standard unified diff for OpenTUI's
+// native <diff> renderable. Truncation markers are ordinary context lines so
+// the unified-diff parser accepts them.
+export function toUnifiedDiff(lines: DiffLine[], oldPath = "file", newPath = oldPath): string {
+  if (lines.length === 0) return ""
+  let oldCount = 0
+  let newCount = 0
+  for (const line of lines) {
+    if (line.kind === "add") newCount++
+    else if (line.kind === "del") oldCount++
+    else {
+      oldCount++
+      newCount++
+    }
+  }
+  const oldStart = lines.find((line) => line.oldLine !== undefined)?.oldLine ?? 1
+  const newStart = lines.find((line) => line.newLine !== undefined)?.newLine ?? 1
+  const body = lines
+    .map((line) => {
+      const prefix = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "
+      return `${prefix}${line.text}`
+    })
+    .join("\n")
+  return `--- a/${oldPath}\n+++ b/${newPath}\n@@ -${oldStart},${oldCount} +${newStart},${newCount} @@\n${body}\n`
+}

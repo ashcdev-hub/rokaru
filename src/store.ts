@@ -74,7 +74,7 @@ export const [models, setModels] = createSignal<ModelInfo[]>([])
 export const [modelLimit, setModelLimit] = createSignal(0)
 export const [error, setError] = createSignal<string | undefined>(undefined)
 export const [showReasoning, setShowReasoning] = createSignal(false)
-export const [expandTools, setExpandTools] = createSignal(false)
+export const [expandTools, setExpandTools] = createSignal(true)
 export const [inputValue, setInputValue] = createSignal("")
 export const [menuIndex, setMenuIndex] = createSignal(0)
 export const [mentionIndex, setMentionIndex] = createSignal(0)
@@ -82,16 +82,6 @@ export const [palette, setPalette] = createSignal(false)
 export const [paletteIndex, setPaletteIndex] = createSignal(0)
 export const [paletteQuery, setPaletteQuery] = createSignal("")
 
-// Thread view: per-turn collapse state keyed by the turn's first message id.
-// An absent key means the default (older turns collapsed, newest expanded).
-export const [collapsedTurns, setCollapsedTurns] = createSignal<Record<string, boolean>>({})
-export function isTurnCollapsed(key: string, defaultCollapsed: boolean): boolean {
-  const explicit = collapsedTurns()[key]
-  return explicit ?? defaultCollapsed
-}
-export function toggleTurn(key: string, defaultCollapsed: boolean): void {
-  setCollapsedTurns((prev) => ({ ...prev, [key]: !(prev[key] ?? defaultCollapsed) }))
-}
 export const [contextPercent, setContextPercent] = createSignal(0)
 export const [promptTokens, setPromptTokens] = createSignal(0)
 export const [workspace, setWorkspace] = createSignal("")
@@ -615,7 +605,11 @@ export interface QuestionRequest {
 
 export const [question, setQuestion] = createSignal<QuestionRequest | undefined>(undefined)
 export const [questionIndex, setQuestionIndex] = createSignal(0)
-export const [questionTyping, setQuestionTyping] = createSignal(false)
+// Inline custom-answer editor is open inside the question panel.
+export const [questionEditing, setQuestionEditing] = createSignal(false)
+export const [questionCustomText, setQuestionCustomText] = createSignal("")
+// Whether the custom answer is checked (multi-select only).
+export const [questionCustomChecked, setQuestionCustomChecked] = createSignal(false)
 // Checked state per option (multi-select only).
 export const [selectedOptions, setSelectedOptions] = createSignal<boolean[]>([])
 
@@ -630,7 +624,7 @@ export function toggleOption(index: number): void {
 export function questionRowCount(): number {
   const pending = question()
   if (!pending) return 0
-  return pending.options.length + 1
+  return pending.multiSelect ? pending.options.length + 2 : pending.options.length + 1
 }
 
 export function requestQuestion(
@@ -642,7 +636,9 @@ export function requestQuestion(
   return new Promise((resolve) => {
     setStatus("tool")
     setQuestionIndex(0)
-    setQuestionTyping(false)
+    setQuestionEditing(false)
+    setQuestionCustomText("")
+    setQuestionCustomChecked(false)
     setSelectedOptions(options.map(() => false))
     setQuestion({ toolCallId, question: questionText, options, multiSelect, resolve })
   })
@@ -656,21 +652,49 @@ export function answerQuestion(answer: QuestionAnswer): void {
   const current = question()
   if (!current) return
   setQuestion(undefined)
-  setQuestionTyping(false)
+  setQuestionEditing(false)
+  setQuestionCustomText("")
+  setQuestionCustomChecked(false)
   setSelectedOptions([])
   setStatus("tool")
   current.resolve(answer)
 }
 
-// Submit every checked option (multi-select mode).
+// Submit every checked option plus the custom answer when checked (multi-select mode).
 export function submitMultiQuestion(): void {
   const pending = question()
   if (!pending) return
-  const indices = selectedOptions()
-    .map((checked, index) => (checked ? index : -1))
-    .filter((index) => index >= 0)
-  const labels = indices.map((index) => pending.options[index]?.label ?? "")
+  const indices: number[] = []
+  const labels: string[] = []
+  selectedOptions().forEach((checked, index) => {
+    if (!checked) return
+    indices.push(index)
+    labels.push(pending.options[index]?.label ?? "")
+  })
+  const custom = questionCustomText().trim()
+  if (questionCustomChecked() && custom.length > 0) {
+    indices.push(pending.options.length)
+    labels.push(custom)
+  }
+  if (labels.length === 0) return
   answerQuestion({ kind: "multi", indices, labels })
+}
+
+// Enter inside the inline custom-answer editor.
+export function submitQuestionCustom(): void {
+  const pending = question()
+  if (!pending) return
+  const text = questionCustomText().trim()
+  if (text.length === 0) {
+    setQuestionEditing(false)
+    return
+  }
+  if (pending.multiSelect) {
+    setQuestionCustomChecked(true)
+    setQuestionEditing(false)
+    return
+  }
+  answerQuestion({ kind: "custom", text })
 }
 
 export function selectQuestionRow(row: number): void {
@@ -683,8 +707,14 @@ export function selectQuestionRow(row: number): void {
       answerQuestion({ kind: "option", index: row, label: pending.options[row]?.label ?? "" })
     }
   } else if (row === pending.options.length) {
-    if (pending.multiSelect) submitMultiQuestion()
-    else setQuestionTyping(true)
+    if (pending.multiSelect) {
+      if (questionCustomText().trim().length === 0) setQuestionEditing(true)
+      else setQuestionCustomChecked((checked) => !checked)
+    } else {
+      setQuestionEditing(true)
+    }
+  } else if (pending.multiSelect && row === pending.options.length + 1) {
+    submitMultiQuestion()
   }
 }
 
@@ -709,8 +739,9 @@ export function resetSession(): void {
   setPermission(undefined)
   setQuestion(undefined)
   setSelectedOptions([])
-  setCollapsedTurns({})
-  setQuestionTyping(false)
+  setQuestionEditing(false)
+  setQuestionCustomText("")
+  setQuestionCustomChecked(false)
   setConfirmRequest(undefined)
   setInterruptMenu(false)
   setChangesPanel(false)

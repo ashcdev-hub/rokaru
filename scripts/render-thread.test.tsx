@@ -7,7 +7,7 @@ store.setWorkspace("/Users/ash/dev/rokaru")
 store.setModel("Ornith-1.5-35B-A3B-oQ6e-fixed-mtp")
 store.setModelLimit(131072)
 
-// Older turn (should be collapsed).
+// Older turn (should stay expanded, with read-only tools grouped).
 store.addUserMessage("read the tools folder please")
 const a1 = store.startAssistantMessage()
 store.addToolPart(a1, "t1", "read_file", '{"path":"a.ts"}')
@@ -31,11 +31,11 @@ const frame = setup.captureCharFrame()
 console.log(frame)
 
 const checks: [string, boolean][] = [
-  ["collapsed turn shows a summary", frame.includes("you → agent") && frame.includes("2 tools")],
-  ["collapsed turn shows a hint", frame.includes("click to expand")],
-  ["collapsed turn hides its content", !frame.includes("OLDER-REPLY-VISIBLE")],
+  ["older turn stays expanded", frame.includes("OLDER-REPLY-VISIBLE")],
   ["newest turn is expanded", frame.includes("NEWEST-REPLY-VISIBLE")],
-  ["turns are divided", frame.includes("━")],
+  ["no collapsed turn summary", !frame.includes("you → agent") && !frame.includes("click to expand")],
+  ["read-only tool group stays a one-line summary", frame.includes("2 read-only calls")],
+  ["no full-width separator", !frame.includes("━")],
 ]
 setup.renderer.destroy()
 const ok = checks.every(([, v]) => v)

@@ -23,18 +23,10 @@ const panelHeight = (frame: string): number => {
   const width = Math.max(...rows.map((r) => r.length), 1)
   // Only the left column (the sidebar has its own boxes now).
   const cut = rows.map((r) => r.slice(0, Math.floor(width * 0.6)))
-  const anchor = cut.findIndex((r) => r.includes("Build"))
-  if (anchor < 0) return -1
-  let top = -1
-  for (let i = anchor; i >= 0; i--) {
-    if (cut[i].includes("╭")) {
-      top = i
-      break
-    }
-  }
+  const top = cut.findIndex((r) => r.includes("┌"))
   let bottom = -1
-  for (let i = anchor; i < cut.length; i++) {
-    if (cut[i].includes("╰")) {
+  for (let i = cut.length - 1; i >= 0; i--) {
+    if (cut[i].includes("└")) {
       bottom = i
       break
     }
@@ -82,7 +74,7 @@ const bigPasteExpands = store.expandPasteBlocks(handle?.getText() ?? "") === big
 store.clearPasteBlocks()
 handle?.clear()
 
-const idleClean = !emptyFrame.includes("message · /") && emptyFrame.includes("Build")
+const idleClean = !emptyFrame.includes("message · /") && emptyFrame.includes("build")
 
 store.setStatus("streaming")
 const busyChat = await testRender(() => <ChatView onSubmit={() => {}} inputHeight={5} />, { width: 100, height: 30 })
@@ -111,17 +103,18 @@ qChat.renderer.destroy()
 
 const typePending = store.requestQuestion("call_custom", "Pick one?", [{ label: "X" }, { label: "Y" }])
 store.selectQuestionRow(2)
-const typingEntered = store.questionTyping() && !!store.question()
+const typingEntered = store.questionEditing() && !!store.question()
 const typeChat = await testRender(
   () => <ChatView onSubmit={() => {}} inputHeight={5} onContentChange={(v) => store.setInputValue(v)} />,
   { width: 100, height: 30 },
 )
 await typeChat.flush()
+await new Promise((r) => setTimeout(r, 0))
 const typeFrame = typeChat.captureCharFrame()
 await (typeChat as any).mockInput.typeText("my answer")
 await typeChat.flush()
-const typedLanded = store.inputValue() === "my answer"
-store.answerQuestion({ kind: "custom", text: store.inputValue() })
+const typedLanded = store.questionCustomText() === "my answer"
+store.answerQuestion({ kind: "custom", text: store.questionCustomText() })
 const resolvedCustom = await typePending
 typeChat.renderer.destroy()
 
@@ -173,6 +166,7 @@ const checks: [string, boolean][] = [
   ["input grows with long text", grownHeight === 7],
   ["input grows to six rows", sixLineHeight === 9],
   ["input caps at ten rows", tenLineHeight === 13],
+  ["prompt box shows mode and model", emptyFrame.includes("build · Ornith-1.5-35B-A3B-oQ6e-fixed-mtp")],
   ["small pastes stay inline", smallPasteKept],
   ["collapse policy", !shouldCollapsePaste("hi") && !shouldCollapsePaste("") && shouldCollapsePaste("a\nb\nc\nd") && shouldCollapsePaste("x".repeat(201))],
   ["big paste becomes a token", bigPasteToken && bigPasteStashed],
@@ -180,13 +174,16 @@ const checks: [string, boolean][] = [
   ["over-max content stays inline", overCapKept],
   ["idle box has no helper text", idleClean],
   ["busy status stays in the box", busyHasStatus],
-  ["permission shows in the prompt", permFrame.includes("permission") && permFrame.includes("bash") && permFrame.includes("$ rm -rf ./tmp && echo hi")],
+  ["permission shows in the prompt", permFrame.includes("bash") && permFrame.includes("$ rm -rf ./tmp && echo hi")],
   ["permission options intact", permFrame.includes("allow once") && permFrame.includes("always allow “rm …”")],
-  ["question takes over the prompt", qFrame.includes("question") && qFrame.includes("Pick a colour")],
+  ["question takes over the prompt", qFrame.includes("Pick a colour")],
   ["question options listed", qFrame.includes("1. Red") && qFrame.includes("2. Blue") && qFrame.includes("type your own answer")],
   ["question resolves the pick", resolvedAnswer.kind === "option" && resolvedAnswer.label === "Blue"],
-  ["custom row enters typing without touching dead input", typingEntered && !typeFrame.includes("Pick one?")],
-  ["typed custom answer lands in the box", typedLanded],
+  [
+    "custom row opens inline editor and keeps question",
+    typingEntered && typeFrame.includes("Pick one?") && typeFrame.includes("Type your own answer"),
+  ],
+  ["typed custom answer lands in the editor", typedLanded],
   ["custom answer resolves", resolvedCustom.kind === "custom" && resolvedCustom.text === "my answer"],
   ["palette prefill lands on remount", prefillShown && prefillConsumed],
   ["palette filters while typing", JSON.stringify(filteredLabels) === JSON.stringify(["/model", "/plan"])],

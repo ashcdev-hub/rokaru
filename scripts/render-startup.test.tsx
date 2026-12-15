@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { testRender } from "@opentui/solid"
 import { Startup } from "../src/App"
-import { logoPalette } from "../src/ascii"
+import { getSemanticTheme } from "../src/theme"
 
 const models = [
   { id: "Ornith-1.5-35B-A3B-oQ6e-fixed-mtp", maxModelLen: 131072 },
@@ -23,12 +23,12 @@ const after = setup.captureCharFrame()
 
 const glyphs = (before.match(/[0-9<>|/\\+=*:\-·•]/g) ?? []).length
 
-// The rain should be tinted with colours sampled from the logo's gradient.
+// The rain should be tinted with semantic.faint.
 const hexToRgb = (hex: string) => {
   const n = parseInt(hex.slice(1), 16)
   return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`
 }
-const palette = logoPalette().map(hexToRgb)
+const faint = hexToRgb(getSemanticTheme().faint)
 const spanColours = new Set<string>()
 for (const line of setup.captureSpans().lines ?? []) {
   for (const span of line.spans ?? []) {
@@ -36,14 +36,14 @@ for (const line of setup.captureSpans().lines ?? []) {
     if (b) spanColours.add(`${b[0]},${b[1]},${b[2]}`)
   }
 }
-const usesPalette = palette.length > 0 && palette.some((c) => spanColours.has(c))
+const usesFaint = spanColours.has(faint)
 
 const checks: [string, boolean][] = [
   ["logo/picker present", before.includes("choose a model")],
   ["logo strokes intact", before.includes("██████╗") && before.includes("╚═════╝")],
   ["picker text intact", before.includes("Ornith-1.5-35B-A3B-oQ6e-fixed-mtp")],
   ["background rain rendered", glyphs > 5],
-  ["rain uses logo palette", usesPalette],
+  ["rain uses faint colour", usesFaint],
   ["background animates", before !== after],
 ]
 const ok = checks.every(([, v]) => v)

@@ -29,6 +29,12 @@ reads and edits files, runs commands and plans work.
 - **Resumable sessions.** Transcripts are saved per working directory and can be resumed with `/sessions`; secrets are redacted at rest. Set `sessions.persist: false` for a RAM-only session.
 - **Self-tuning.** A private, content-free scorecard learns which model works
   best per task and suggests better choices.
+- **Readable session screen.** Turns and tool calls stay expanded (back-to-back
+  read-only calls fold into one summary line; `ctrl+o` toggles expansion), with
+  native markdown and diff rendering. The sidebar keeps colour-coded health
+  values — the context meter, TTFT and TPS change colour as they degrade — and
+  auto-hides below 120 columns (`ctrl+b` toggles it). The `question` tool
+  accepts custom answers in both single- and multi-select.
 
 ## Quick start
 
@@ -74,7 +80,9 @@ rokaru
 | **build** (default) | Read, search, edit files and run commands. |
 | **plan** | Read-only; writing and exec tools aren't even offered. |
 
-Switch with `/plan` and `/build`, or the **Tab** key.
+Switch with `/plan` and `/build`, or the **Tab** key. The current mode is
+always visible: the prompt box border is coloured by mode, with a
+`build`/`plan · <model>` line inside the bottom of the box.
 
 ## Commands
 
@@ -101,7 +109,7 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 | `/help` · `/exit` | List commands / quit (the session is saved). |
 
 **Keys:** `enter` send · `shift+enter` newline · `tab` plan/build · `esc`
-interrupt · `pgup`/`pgdn` scroll · `ctrl+r` reasoning · `ctrl+o` expand tools ·
+interrupt · `pgup`/`pgdn` scroll · `ctrl+r` reasoning · `ctrl+o` toggle tools ·
 `ctrl+y` copy reply · `ctrl+a` copy the whole session · `ctrl+b` sidebar ·
 `ctrl+x` cancel the running tool · `ctrl+p` palette.
 

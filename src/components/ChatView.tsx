@@ -62,7 +62,7 @@ export function ChatView(props: {
             when={store.permission()}
             fallback={
               <Show
-                when={!store.questionTyping() ? store.question() : undefined}
+                when={store.question()}
                 fallback={
                   <Show
                     when={store.interruptMenu()}
@@ -77,7 +77,6 @@ export function ChatView(props: {
                                   {(image) => (
                                     <Pill
                                       label={truncateLabel(image.name)}
-                                      glyph="🖼"
                                       fg={getTheme().background}
                                       bg={getTheme().tool}
                                     />
@@ -92,7 +91,7 @@ export function ChatView(props: {
                               onSubmit={props.onSubmit}
                               focused={
                                 !store.permission() &&
-                                (!store.question() || store.questionTyping()) &&
+                                !store.question() &&
                                 !store.interruptMenu() &&
                                 !store.confirmRequest()
                               }

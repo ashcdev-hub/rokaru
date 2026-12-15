@@ -31,7 +31,7 @@ const frame = setup.captureCharFrame()
 console.log(frame)
 
 const checks: [string, boolean][] = [
-  ["user image chip", frame.includes("🖼") && frame.includes("vision-test.png")],
+  ["user image chip", frame.includes("vision-test.png") && !frame.includes("🖼")],
   ["pending image chip", frame.includes("screenshot.png") && frame.includes("send to attach")],
   ["no raw paperclip dump", !frame.includes("📎")],
 ]

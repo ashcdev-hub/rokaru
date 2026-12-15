@@ -34,14 +34,14 @@ const submitIdx = lines.findIndex((line) => line.includes("submit ("))
 const legendIdx = lines.findIndex((line) => line.includes("esc dismiss"))
 
 const checks: [string, boolean][] = [
-  ["title says multiple choice", frame.includes("multiple choice")],
+  ["boxed title removed", !frame.includes("multiple choice")],
   ["shows the question", frame.includes("Which files should I touch?")],
   ["blank line before the legend", submitIdx >= 0 && legendIdx - submitIdx === 2],
   ["shows the selected count", frame.includes("2 selected")],
   ["checked marker", frame.includes("☑ 1. src/a.ts")],
   ["unchecked marker", frame.includes("☐ 2. src/b.ts")],
   ["submit row", frame.includes("submit (2 selected)")],
-  ["no custom-answer row in multi", !frame.includes("type your own answer")],
+  ["custom-answer row present in multi", frame.includes("type your own answer")],
   ["checked rows share a distinct fill", checkedBg === otherCheckedBg && checkedBg !== "none"],
   ["checked fill differs from the cursor fill", checkedBg !== cursorBg],
 ]

@@ -1,41 +1,38 @@
 /** @jsxImportSource @opentui/solid */
 import { Show } from "solid-js"
-import { getTheme, sg } from "../theme"
-import { mode, model, permission, question, status } from "../store"
-import { Spinner } from "./anim"
-import { Pill } from "./ui"
+import { getSemanticTheme, sg } from "../theme"
+import { confirmRequest, interruptMenu, mode, model, permission, question } from "../store"
+import { truncateLabel } from "./ui"
 
 export function PromptPanel(props: { height?: number; children: any }) {
-  const modeLabel = () => (mode() === "plan" ? "Plan" : "Build")
-  const modeColour = () => (mode() === "plan" ? getTheme().plan : getTheme().build)
-  // No spinner while a question/permission is pending — the model is waiting on
-  // the user, not working.
-  const busy = () => status() !== "idle" && status() !== "error" && !question() && !permission()
+  const sem = () => getSemanticTheme()
+  const modeColour = () => (mode() === "plan" ? sem().info : sem().accent)
+  // While a question/permission/interrupt panel occupies the prompt slot, the
+  // mode footer would just be noise under it — the panel itself is the focus.
+  const promptPending = () => Boolean(question() || permission() || interruptMenu() || confirmRequest())
   return (
     <box
       flexDirection="column"
       flexShrink={0}
       height={props.height}
       border
-      borderStyle="rounded"
+      borderStyle="single"
       borderColor={modeColour()}
+      backgroundColor={sem().raised}
+      paddingLeft={1}
+      paddingRight={1}
     >
-      <box flexDirection="row" flexGrow={1} paddingLeft={1} paddingRight={1}>
-        <box flexDirection="column" flexGrow={1}>
-          {props.children}
-          <box flexDirection="row">
-            <Show when={busy()}>
-              <Spinner fg={modeColour()} />
-              <text fg={getTheme().dim}> </text>
-            </Show>
-            <Pill label={modeLabel()} fg={getTheme().background} bg={modeColour()} />
-            <text>
-              <span {...sg(getTheme().dim)}>{"  ·  "}</span>
-              <span {...sg(getTheme().text)}>{model() || "no model"}</span>
-            </text>
-          </box>
-        </box>
+      <box flexDirection="column" flexGrow={1}>
+        {props.children}
       </box>
+      <Show when={!promptPending()}>
+        <text>
+          <span {...sg(modeColour(), "transparent")}>
+            <b>{mode()}</b>
+          </span>
+          <span {...sg(sem().muted, "transparent")}>{` · ${truncateLabel(model() || "no model", 44)}`}</span>
+        </text>
+      </Show>
     </box>
   )
 }

@@ -2,7 +2,7 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { homedir } from "node:os"
-import { getTheme, sg } from "../theme"
+import { getSemanticTheme } from "../theme"
 import { formatInt, formatSeconds } from "../metrics"
 import {
   activeTools,
@@ -11,7 +11,6 @@ import {
   findNav,
   gitBranch,
   metrics,
-  mode,
   modelLimit,
   outputLimit,
   permission,
@@ -24,8 +23,7 @@ import {
   turnStartedAt,
   workspace,
 } from "../store"
-
-const MAX_WIDTH = 16
+import { Spinner } from "./anim"
 
 function shorten(path: string): string {
   if (!path) return "~"
@@ -35,11 +33,10 @@ function shorten(path: string): string {
 }
 
 export function ProgressBar() {
+  const sem = () => getSemanticTheme()
   const [tick, setTick] = createSignal(0)
   const dimensions = useTerminalDimensions()
-
   const termWidth = () => Math.max(20, dimensions()?.width ?? 80)
-  const barWidth = () => Math.max(6, Math.min(MAX_WIDTH, termWidth() - 84))
 
   const busy = () => {
     const s = status()
@@ -48,21 +45,9 @@ export function ProgressBar() {
 
   createEffect(() => {
     if (!busy() || reduceMotion()) return
-    const id = setInterval(() => setTick((t) => t + 1), 80)
+    const id = setInterval(() => setTick((t) => t + 1), 1000)
     onCleanup(() => clearInterval(id))
   })
-
-  const cells = () => {
-    const width = barWidth()
-    if (reduceMotion()) return "▁".repeat(Math.min(width, 8))
-    const position = (tick() % (width + 6)) - 3
-    let out = ""
-    for (let i = 0; i < width; i++) {
-      const distance = Math.abs(i - position)
-      out += distance === 0 ? "█" : distance === 1 ? "▓" : distance === 2 ? "▒" : distance === 3 ? "░" : "·"
-    }
-    return out
-  }
 
   // A single compact activity line: phase · round · tools · elapsed · rate.
   const activity = () => {
@@ -102,12 +87,18 @@ export function ProgressBar() {
   }
 
   const right = () => {
-    const parts: string[] = [mode(), context()]
+    const width = termWidth()
+    const parts: string[] = [context()]
     if (gitBranch().length > 0) parts.push(`⎇ ${gitBranch()}`)
     const nav = findNav()
     if (nav) parts.push(`find ${nav.at + 1}/${nav.hits.length}`)
-    if (!busy() && !waiting()) parts.push("ctrl+p")
+    if (width >= 80 && !busy() && !waiting()) parts.push("ctrl+p")
     return parts.join(" · ")
+  }
+
+  const fitLeft = (text: string) => {
+    const maxLeft = Math.max(10, termWidth() - right().length - 8)
+    return text.length > maxLeft ? `${text.slice(0, maxLeft - 1)}…` : text
   }
 
   // While a question or permission is pending the model isn't working — it's
@@ -119,44 +110,34 @@ export function ProgressBar() {
   }
 
   return (
-    <box flexDirection="column" flexShrink={0} width="100%">
-      <text fg={getTheme().track}>{"─".repeat(termWidth())}</text>
-      <box
-        flexDirection="row"
-        height={1}
-        width="100%"
-        backgroundColor={getTheme().panelBg}
-        paddingLeft={1}
-        paddingRight={1}
-      >
-        <Show
-          when={busy()}
-          fallback={
-            <text fg={getTheme().dim}>
-              <span {...sg(getTheme().meter)}>{"◧ "}</span>
-              <span {...sg(getTheme().dim)}>{shorten(workspace())}</span>
-            </text>
-          }
-        >
+    <box
+      flexDirection="row"
+      flexShrink={0}
+      height={1}
+      width="100%"
+      backgroundColor={sem().raised}
+      paddingLeft={1}
+      paddingRight={1}
+    >
+      <Show
+        when={waiting()}
+        fallback={
           <Show
-            when={waiting()}
-            fallback={
-              <>
-                <text fg={getTheme().meter}>{cells()}</text>
-                <text fg={getTheme().dim}>{`  ${prefillText() || activity()}   esc stop`}</text>
-              </>
-            }
+            when={busy()}
+            fallback={<text fg={sem().muted}>{fitLeft(shorten(workspace()))}</text>}
           >
-            <text fg={getTheme().warn}>{"⏸ "}</text>
-            <text fg={getTheme().dim}>{`  ${waiting()} · answer above`}</text>
+            <Spinner fg={sem().muted} />
+            <text fg={sem().muted}>{` ${fitLeft(prefillText() || activity())}`}</text>
           </Show>
-        </Show>
-        <Show when={autoApprove()}>
-          <text fg={getTheme().warn}>{"  ⚠ allow-all "}</text>
-        </Show>
-        <box flexGrow={1} />
-        <text fg={getTheme().dim}>{right()}</text>
-      </box>
+        }
+      >
+        <text fg={sem().warning}>{fitLeft(waiting() ?? "")}</text>
+      </Show>
+      <Show when={autoApprove()}>
+        <text fg={sem().warning}>{" allow-all"}</text>
+      </Show>
+      <box flexGrow={1} />
+      <text fg={sem().faint}>{right()}</text>
     </box>
   )
 }

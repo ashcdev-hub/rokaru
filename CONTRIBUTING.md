@@ -81,7 +81,8 @@ src/
   web.ts              web_search / web_fetch / web_download + safety guards
   mcp.ts              stdio MCP client and per-server lifecycle
   commands.ts         command specs and the / menu ordering
-  theme.ts            palettes, theme registry, colour roles
+  theme.ts            palettes, theme registry, colour roles, semantic derivation
+  syntaxStyle.ts      native SyntaxStyle built from the semantic theme (markdown/code/diff)
   skills.ts           skill discovery and permission rules
   learning.ts         self-tuning scorecard (content-free)
   sessions.ts         local session snapshots, redaction, retention

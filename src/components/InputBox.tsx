@@ -11,7 +11,6 @@ import {
   inputHeightOverride,
   inputValue,
   pasteBlocks,
-  questionTyping,
   setPasteBlocks,
   sidebarCols,
   status,
@@ -101,7 +100,7 @@ export function InputBox(props: {
 
   const submit = () => {
     if (!ref) return
-    if (busy() && !questionTyping()) return
+    if (busy()) return
     const text = expandPasteBlocks(ref.plainText).trim()
     if (text.length === 0) return
     ref.clear()

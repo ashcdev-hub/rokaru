@@ -25,6 +25,16 @@ export function ChatView(props: {
   onReady?: (handle: InputHandle) => void
   onContentChange?: (value: string) => void
 }) {
+  // Panels render as overlays above the (still-mounted) chat; while one is
+  // up the prompt must not take keystrokes or show its own menus.
+  const panelOpen = () =>
+    store.switchingModel() ||
+    store.palette() ||
+    store.sessionsPanel() ||
+    store.mcpPanel() ||
+    store.skillPanel() ||
+    store.themePanel() ||
+    store.changesPanel()
   return (
     <box flexDirection="column" width="100%" height="100%">
       <box flexDirection="row" flexGrow={1}>
@@ -70,11 +80,14 @@ export function ChatView(props: {
                         when={store.confirmRequest()}
                         fallback={
                           <>
-                            <CommandMenu />
-                            <MentionMenu />
+                            <Show when={!panelOpen()}>
+                              <CommandMenu />
+                              <MentionMenu />
+                            </Show>
                             <InputBox
                               onSubmit={props.onSubmit}
                               focused={
+                                !panelOpen() &&
                                 !store.permission() &&
                                 !store.question() &&
                                 !store.interruptMenu() &&

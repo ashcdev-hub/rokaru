@@ -590,10 +590,8 @@ export function App() {
   }
 
   const openSessions = () => {
-    if (busy()) {
-      store.showToast("busy — try /sessions when idle", "warn")
-      return
-    }
+    // Browsing is fine mid-turn; resuming (and starting a new session from
+    // the panel) stay busy-guarded below.
     if (!config.sessions.persist) {
       store.showToast("sessions are off (sessions.persist = false)", "info")
       return
@@ -950,6 +948,7 @@ export function App() {
       }
       case "themes": {
         const names = themeNames()
+        if (themePreviewBase === undefined) themePreviewBase = activeThemeName()
         const active = names.indexOf(activeThemeName())
         store.setThemeIndex(active >= 0 ? active : 0)
         store.setThemeCustom(false)
@@ -1215,7 +1214,25 @@ export function App() {
     saveConfig(config)
   }
 
+  // Browsing themes previews each one live on the chat behind the panel.
+  // The theme active when /themes opened is the fallback restored on esc;
+  // config is only written when a theme is actually applied (enter).
+  let themePreviewBase: string | undefined
+
+  const previewThemeAt = (index: number) => {
+    if (themePreviewBase === undefined) return
+    const names = themeNames()
+    // The "+ new theme" row has no palette to preview: show the base theme.
+    setCurrentTheme(index < names.length ? names[index] : themePreviewBase)
+  }
+
+  const revertThemePreview = () => {
+    if (themePreviewBase !== undefined) setCurrentTheme(themePreviewBase)
+    themePreviewBase = undefined
+  }
+
   const applyTheme = (name: string) => {
+    themePreviewBase = undefined
     if (setCurrentTheme(name)) {
       rememberTheme(name)
       store.showToast(`theme · ${name}`)
@@ -1255,6 +1272,7 @@ export function App() {
       return
     }
     setCurrentTheme(name)
+    themePreviewBase = undefined
     // Save the custom palette so it survives a restart.
     config.ui.customTheme = { name, palette: { ...draft } }
     rememberTheme(name)
@@ -1294,13 +1312,15 @@ export function App() {
 
   const submit = (text: string, images?: { name: string; dataUrl: string }[]) => {
     const full = text.trim()
+    // Slash commands run immediately, even mid-turn (menus stay usable);
+    // plain text keeps the queue-while-busy behaviour.
+    if (full.startsWith("/")) {
+      runCommand(full)
+      return
+    }
     if (busy()) {
       queued = full
       store.showToast("queued — will send when the model is free", "info")
-      return
-    }
-    if (full.startsWith("/")) {
-      runCommand(full)
       return
     }
     send(full, images)
@@ -1495,6 +1515,10 @@ export function App() {
         if (item) resumeSession(item.id)
       } else if (key.name === "n") {
         key.preventDefault()
+        if (busy()) {
+          store.showToast("busy — try /sessions when idle", "warn")
+          return
+        }
         store.setSessionsPanel(false)
         newConversation("new session — /sessions to resume")
       } else if (key.name === "d") {
@@ -1571,13 +1595,18 @@ export function App() {
         const rows = names.length + 1
         if (key.name === "escape") {
           key.preventDefault()
+          revertThemePreview()
           store.setThemePanel(false)
         } else if (key.name === "up") {
           key.preventDefault()
-          store.setThemeIndex(Math.max(0, store.themeIndex() - 1))
+          const next = Math.max(0, store.themeIndex() - 1)
+          store.setThemeIndex(next)
+          previewThemeAt(next)
         } else if (key.name === "down") {
           key.preventDefault()
-          store.setThemeIndex(Math.min(rows - 1, store.themeIndex() + 1))
+          const next = Math.min(rows - 1, store.themeIndex() + 1)
+          store.setThemeIndex(next)
+          previewThemeAt(next)
         } else if (key.name === "return" || key.name === "enter") {
           key.preventDefault()
           const index = store.themeIndex()
@@ -1781,8 +1810,10 @@ export function App() {
       return
     }
 
-    // Menu/history keys only apply to the chat prompt, not the model picker.
-    if (phase() === "ready" && !busy()) {
+    // Menu keys apply to the chat prompt, not the model picker, and stay
+    // live while busy (menus must be usable mid-turn); history recall and
+    // the tab mode-toggle remain idle-only.
+    if (phase() === "ready") {
       const mention = mentionMatches(store.inputValue(), workspace)
       if (mention) {
         if (key.name === "up") {
@@ -1824,14 +1855,14 @@ export function App() {
         }
       }
       // Tab switches plan/build mode (unless the command menu is open above).
-      if (key.name === "tab") {
+      if (key.name === "tab" && !busy()) {
         key.preventDefault()
         const next = store.mode() === "plan" ? "build" : "plan"
         store.setMode(next)
         store.showToast(`mode: ${next}`, "info")
         return
       }
-      if ((key.name === "up" && (navigating || store.inputValue() === "")) || (key.name === "down" && navigating)) {
+      if (!busy() && ((key.name === "up" && (navigating || store.inputValue() === "")) || (key.name === "down" && navigating))) {
         key.preventDefault()
         recall(key.name === "up" ? -1 : 1)
         return
@@ -1884,6 +1915,27 @@ export function App() {
           />
         }
       >
+      <>
+        <ChatView
+          onSubmit={submit}
+          inputHeight={config.inputHeight}
+          onReady={(handle) => (inputHandle = handle)}
+          onContentChange={onContentChange}
+        />
+        {/* Panels float over the live chat (which stays mounted underneath
+            and keeps streaming) instead of replacing it. */}
+        <Show
+          when={
+            store.switchingModel() ||
+            store.palette() ||
+            store.sessionsPanel() ||
+            store.mcpPanel() ||
+            store.skillPanel() ||
+            store.themePanel() ||
+            store.changesPanel()
+          }
+        >
+          <box position="absolute" top={0} left={0} width="100%" height="100%">
       <Show
         when={store.switchingModel()}
         fallback={
@@ -1904,14 +1956,7 @@ export function App() {
                         fallback={
                           <Show
                             when={store.changesPanel()}
-                            fallback={
-                              <ChatView
-                                onSubmit={submit}
-                                inputHeight={config.inputHeight}
-                                onReady={(handle) => (inputHandle = handle)}
-                                onContentChange={onContentChange}
-                              />
-                            }
+                            fallback={<></>}
                           >
                             <ChangesPanel />
                           </Show>
@@ -1949,6 +1994,9 @@ export function App() {
           onSelect={switchTo}
         />
       </Show>
+          </box>
+        </Show>
+      </>
       </Show>
     </box>
   )

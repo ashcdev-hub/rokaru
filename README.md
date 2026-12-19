@@ -87,6 +87,10 @@ always visible: the prompt box border is coloured by mode, with a
 ## Commands
 
 Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
+Menus and panels stay usable while the agent is working: slash commands run
+immediately (plain prompts typed mid-turn are queued and sent when free), and
+panels float over the live chat and sidebar instead of replacing them — **esc**
+closes an open panel first.
 
 | Command | Description |
 | --- | --- |
@@ -104,7 +108,7 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 | `/skills` | List available skills. |
 | `/purge-cache` | Delete oMLX session KV-cache (server must be stopped). |
 | `/privacy-check` | Send a canary and scan oMLX for any on-disk trace. |
-| `/themes` | Switch colour theme (alias `/theme`). |
+| `/themes` | Switch colour theme (alias `/theme`): `↑`/`↓` preview each theme live on the chat behind the panel, **enter** applies, **esc** reverts. |
 | `/clear` · `/new` | Start a new session (the old one stays on disk). |
 | `/help` · `/exit` | List commands / quit (the session is saved). |
 
@@ -131,7 +135,8 @@ At startup rokaru offers **local** or **cloud**:
   model. The key is never written to config; an `apiKeyEnv` variable can still
   override it for scripting. You can also switch between local and cloud models
   mid-session with `/model` — including adding a new cloud model from the
-  picker — as long as no turn is running.
+  picker. The picker can be opened mid-turn; the switch itself applies once
+  no turn is running.
 
 ## Optional features
 
@@ -143,8 +148,10 @@ At startup rokaru offers **local** or **cloud**:
   toggled per session from `/mcp`.
 - **Skills.** Reusable instruction packs the model loads on demand from
   `~/.config/rokaru/skills/`, `.rokaru/skills/`, or `skills.sources`.
-- **Themes.** `/themes` opens a live picker for the built-in palettes or a custom
-  one; your choice is remembered between sessions.
+- **Themes.** `/themes` opens a picker over the chat for the built-in palettes
+  or a custom one. `↑`/`↓` preview each palette live on the chat behind the
+  panel; **enter** applies and remembers the choice between sessions, **esc**
+  restores the theme you had before opening it.
 
 ## Privacy & security
 

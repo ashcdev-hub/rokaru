@@ -3,6 +3,28 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.21.2] - 2026-12-19
+
+### Changed
+
+- **Panels overlay the chat.** The model picker, `Ctrl+P` palette, sessions,
+  MCP, skills, themes and changes panels now float over the still-visible
+  chat and sidebar (which keep streaming underneath) instead of replacing
+  the whole screen.
+- **Menus stay usable while the agent works.** Slash commands run
+  immediately mid-turn and the `/` menu can be navigated while busy; plain
+  prompts typed mid-turn are still queued. Disruptive actions (applying a
+  model, resuming a session, compact, retry, privacy-check) still wait
+  until the turn ends. **Esc** closes an open panel before opening the
+  interrupt chooser.
+
+### Added
+
+- **Live theme preview.** In `/themes`, `↑`/`↓` recolour the chat behind the
+  panel instantly so each palette can be judged against the real UI.
+  **Enter** applies and saves the theme; **esc** restores the theme that was
+  active before the panel opened.
+
 ## [0.21.1] - 2026-12-19
 
 ### Fixed

@@ -7,6 +7,8 @@ import { categorize, recordTurn } from "./learning"
 import { estimateTokens, truncateToTokens } from "./tokens"
 import { streamChat, type ChatMessage, type ContentPart, type ToolCall, type Usage } from "./omlx"
 import { getTool, toolSchemas, type ToolContext } from "./tools"
+import { bashSandboxEnv } from "./tools/bash"
+import { buildSandboxProfile } from "./sandbox"
 import { needsPermission, permissionKey } from "./permissions"
 import { redactSecrets } from "./redact"
 import { sanitizeTerminalText } from "./sanitize"
@@ -88,9 +90,16 @@ function systemPrompt(config: RokaruConfig, planMode: boolean, workspace: string
   const mode = planMode
     ? " You are in PLAN mode: you may only read and search - do not modify files or run commands. Produce a concrete, ordered plan and stop; the user will switch to build mode to execute it."
     : " You are in BUILD mode: you may edit files and run commands, asking permission as required."
+  const netOn = store.networkEnabled()
+  const netClause = netOn
+    ? " Session network is ENABLED by the user (/net on): bash commands can reach the internet (git push/pull, curl, package installs) and each one asks the user for approval first. If a networked command is denied, do not retry around it. Never print tokens, keys, or credential contents."
+    : ""
   const web = config.web?.enabled
-    ? " You can search the web read-only with web_search, then read a result with web_fetch. You cannot post or send data anywhere."
-    : " You have no network access; do not attempt to reach any host."
+    ? " You can search the web read-only with web_search, then read a result with web_fetch. You cannot post or send data anywhere." +
+      netClause
+    : netOn
+      ? netClause
+      : " You have no network access; do not attempt to reach any host."
   const ask =
     " Whenever you need input from the user — a choice between alternatives, a yes/no, which scope to work on — you MUST call the question tool with 2 to 6 options instead of writing the question in plain text. Never present numbered or lettered options (like (a)/(b) or 1./2./3.) in your reply text; always use the question tool for those. The tool shows the options as a pick list and returns the user's choice."
   const notes = projectInstructions(workspace)
@@ -347,9 +356,23 @@ export function isContextOverflow(error: Error): boolean {
   )
 }
 
-async function runCommand(command: string, cwd: string, signal: AbortSignal): Promise<{ code: number; output: string }> {
+// Post-edit diagnostics run under the same sandbox as the bash tool —
+// a workspace's own check script must not get unsandboxed execution just
+// because the harness auto-detected it.
+async function runCommand(
+  command: string,
+  cwd: string,
+  signal: AbortSignal,
+  extraWritePaths: string[],
+  network: boolean,
+): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {
-    const child = spawn("/bin/zsh", ["-c", command], { cwd, env: process.env, signal })
+    const profile = buildSandboxProfile(cwd, extraWritePaths, { network })
+    const child = spawn("/usr/bin/sandbox-exec", ["-p", profile, "/bin/zsh", "-c", command], {
+      cwd,
+      env: bashSandboxEnv(network),
+      signal,
+    })
     const cap = 60_000
     let out = ""
     const timer = setTimeout(() => child.kill("SIGKILL"), 120_000)
@@ -406,6 +429,8 @@ async function runSubagent(options: TurnOptions, prompt: string): Promise<string
     extraWritePaths: options.config.sandbox.extraWritePaths,
     signal: options.signal,
     web: options.config.web,
+    // Subagents are read-only researchers; they never get networked bash.
+    network: false,
   }
   const schemas = toolSchemas(options.config.web?.enabled === true, true, options.skills).filter(
     (s) => s.function.name !== "task" && s.function.name !== "skill",
@@ -637,6 +662,9 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
         autoApprove: store.autoApprove(),
         isToolAllowed: store.isToolAllowed,
         isCommandAllowed: store.isCommandAllowed,
+        // While session network is on, bash always asks — remembered
+        // approvals and auto-approve never cover a networked command.
+        forceAsk: call.name === "bash" && store.networkEnabled(),
       })
     ) {
       const decision = await store.requestPermission(call.name, call.args || "{}", true)
@@ -664,9 +692,10 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
     options.signal.addEventListener("abort", onTurnAbort, { once: true })
     store.registerToolCancel(call.id, () => callAbort.abort())
     try {
-      const callCtx = {
-        ...baseCtx,
-        signal: callAbort.signal,
+    const callCtx = {
+      ...baseCtx,
+      signal: callAbort.signal,
+      network: store.networkEnabled(),
         onDiff: (diff: import("./diff").DiffLine[]) =>
           store.updateToolPart(assistantId, call.id, {
             diff: diff.map((line) => ({ ...line, text: redactSecrets(line.text) })),
@@ -848,7 +877,13 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
             modified = false
             store.setStatus("tool")
             store.setStatusDetail("checks")
-            const { code, output } = await runCommand(command, options.workspace, options.signal)
+            const { code, output } = await runCommand(
+              command,
+              options.workspace,
+              options.signal,
+              config.sandbox.extraWritePaths,
+              store.networkEnabled(),
+            )
             diagnostics = code !== 0 ? "fail" : "pass"
             if (code !== 0) {
               store.addInfoMessage(`diagnostics · ${command}\n${output.slice(0, 3000)}`)

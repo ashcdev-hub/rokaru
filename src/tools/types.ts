@@ -6,6 +6,9 @@ export interface ToolContext {
   extraWritePaths: string[]
   signal: AbortSignal
   web?: WebConfig
+  // Harness-granted network for this call (bash tool only). Set from the
+  // session /net toggle at spawn time; never model-controlled.
+  network?: boolean
   // Optional sink for a structured diff produced by a mutating tool.
   onDiff?: (diff: DiffLine[]) => void
   // Optional sink for an image (data URL) a tool wants the model to see.

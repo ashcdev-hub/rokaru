@@ -46,6 +46,29 @@ check(
     isCommandAllowed: (w: string) => w === "git",
   }) === true,
 )
+check(
+  "forceAsk (network on) prompts despite autoApprove",
+  needsPermission({
+    name: "bash",
+    destructive: true,
+    args: { command: "git push" },
+    autoApprove: true,
+    forceAsk: true,
+    ...deny,
+  }) === true,
+)
+check(
+  "forceAsk (network on) prompts despite a remembered command",
+  needsPermission({
+    name: "bash",
+    destructive: true,
+    args: { command: "git push" },
+    autoApprove: false,
+    forceAsk: true,
+    isToolAllowed: () => false,
+    isCommandAllowed: (w: string) => w === "git",
+  }) === true,
+)
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail === 0 ? 0 : 1)

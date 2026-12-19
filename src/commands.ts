@@ -17,6 +17,7 @@ export const COMMANDS: CommandSpec[] = [
   { name: "good", description: "mark the last turn as good (trains tuning)" },
   { name: "bad", description: "mark the last turn as bad (trains tuning)" },
   { name: "allow-all", description: "auto-approve all tool calls for this session" },
+  { name: "net", description: "toggle network for bash commands (/net on|off)" },
   { name: "find", description: "search the conversation" },
   { name: "sessions", description: "resume a saved session in this directory" },
   { name: "clear", description: "start a new session (keeps the old one on disk)" },

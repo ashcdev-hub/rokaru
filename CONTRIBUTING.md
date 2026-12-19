@@ -132,8 +132,13 @@ screen routing (chat, palette, `/mcp`, `/themes`, model picker, …).
   remote access requires an explicit `allowRemote` flag, and proxy env vars are
   stripped. Cloud API keys are read from an env override or the macOS Keychain;
   they are never written to config.
-- `bash` runs under `sandbox-exec` with network denied and writes confined to the
-  workspace + temp (`src/sandbox.ts`).
+- `bash` runs under `sandbox-exec` with network denied by default and writes
+  confined to the workspace + temp (`src/sandbox.ts`). The session `/net`
+  toggle lifts only the network deny: networked bash always prompts
+  (`forceAsk` in `src/permissions.ts` overrides remembered approvals and
+  auto-approve), `SSH_AUTH_SOCK` passes through only while on, and write
+  confinement + sensitive-path denies apply in both modes. Post-edit
+  diagnostics run under the same profile/env as the bash tool.
 - Protected paths are refused by tools and the sandbox (`src/sensitive.ts`).
 - The API key is read from env/Keychain and is never persisted.
 

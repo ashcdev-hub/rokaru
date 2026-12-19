@@ -3,6 +3,27 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- **Session network toggle (`/net`).** Bash commands have no network by
+  default; `/net on` (or `sandbox.network: true` in config) enables it for
+  the session — the prompt footer shows 🌐 net — so the agent can `git push`,
+  `curl` or install packages. Every networked command prompts for approval:
+  remembered approvals and `/allow-all` never cover them, and the permission
+  prompt warns that the command can reach the internet. Git remotes
+  authenticate through your ssh-agent (`SSH_AUTH_SOCK` passes through only
+  while network is on) or your credential helper via the Keychain; `~/.ssh`
+  stays denied. Write confinement and sensitive-path denies apply unchanged
+  in both modes.
+
+### Changed
+
+- **Post-edit diagnostics run sandboxed.** The project check after edits
+  previously spawned unsandboxed with the full environment; it now uses the
+  same sandbox profile and scrubbed env as the bash tool (respecting `/net`).
+
 ## [0.21.2] - 2026-12-19
 
 ### Changed

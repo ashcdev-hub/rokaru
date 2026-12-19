@@ -266,6 +266,9 @@ export function App() {
     if (git.branch.length > 0) store.setGitBranch(git.branch + (git.dirty ? "*" : ""))
     store.setWebEnabled(config.web?.enabled === true)
     if (config.web?.enabled) store.showToast("web access enabled (read-only)", "info")
+    store.setNetworkEnabled(config.sandbox?.network === true)
+    if (config.sandbox?.network === true)
+      store.showToast("network enabled for bash — networked commands ask first (/net off)", "warn")
     // MCP servers are opt-in per session: never autostart, so a fresh launch
     // always has none connected (fast prompt, no extra tool schemas).
     const mcpEntries = Object.entries(config.mcp?.servers ?? {})
@@ -510,6 +513,7 @@ export function App() {
         "  /tune           show the self-tuning scoreboard (which model works best)",
         "  /good | /bad     label the last turn to train the scoreboard",
         "  /allow-all      auto-approve all tool calls for this session (toggle)",
+        "  /net [on|off]   toggle network access for bash commands (off by default)",
         "  /find <text>    search the conversation",
         "  /sessions       resume a saved session in this directory",
         "  /clear          start a new session (keeps the old one on disk)",
@@ -885,6 +889,22 @@ export function App() {
         store.setAutoApprove(next)
         store.showToast(
           next ? "all tools auto-approved (this session)" : "tool approvals restored",
+          next ? "warn" : "info",
+        )
+        return
+      }
+      case "net": {
+        const want = arg.toLowerCase()
+        if (want.length > 0 && want !== "on" && want !== "off") {
+          store.showToast("usage: /net [on|off]")
+          return
+        }
+        const next = want === "on" ? true : want === "off" ? false : !store.networkEnabled()
+        store.setNetworkEnabled(next)
+        store.showToast(
+          next
+            ? "network ON for bash — networked commands will ask for approval first"
+            : "network OFF for bash",
           next ? "warn" : "info",
         )
         return

@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { Show } from "solid-js"
 import { getSemanticTheme, sg } from "../theme"
-import { confirmRequest, interruptMenu, mode, model, permission, question } from "../store"
+import { confirmRequest, interruptMenu, mode, model, networkEnabled, permission, question } from "../store"
 import { truncateLabel } from "./ui"
 
 export function PromptPanel(props: { height?: number; children: any }) {
@@ -31,6 +31,9 @@ export function PromptPanel(props: { height?: number; children: any }) {
             <b>{mode()}</b>
           </span>
           <span {...sg(sem().muted, "transparent")}>{` · ${truncateLabel(model() || "no model", 44)}`}</span>
+          <Show when={networkEnabled()}>
+            <span {...sg(sem().warning, "transparent")}>{" · 🌐 net"}</span>
+          </Show>
         </text>
       </Show>
     </box>

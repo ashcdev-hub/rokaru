@@ -19,6 +19,10 @@ export interface SandboxConfig {
   // Extra absolute paths the sandboxed bash tool may write to, beyond the
   // workspace root and the system temp dir.
   extraWritePaths: string[]
+  // Default session network state for the bash tool (/net). Off by default:
+  // sandboxed commands then have no network at all. When true, launches start
+  // with network on — every networked command still prompts for approval.
+  network?: boolean
 }
 
 export interface WebConfig {
@@ -199,6 +203,7 @@ export const DEFAULT_CONFIG: RokaruConfig = {
   modelSampling: {},
   sandbox: {
     extraWritePaths: [],
+    network: false,
   },
   web: {
     enabled: false,

@@ -88,6 +88,9 @@ export const [workspace, setWorkspace] = createSignal("")
 export const [gitBranch, setGitBranch] = createSignal("")
 export const [switchingModel, setSwitchingModel] = createSignal(false)
 export const [webEnabled, setWebEnabled] = createSignal(false)
+// Session network toggle for the bash tool (/net). Seeded from
+// config.sandbox.network at launch; off by default.
+export const [networkEnabled, setNetworkEnabled] = createSignal(false)
 
 // Busy status details (rich status bar): when the current turn started, which
 // tool round it is on, and how many tools are running right now.

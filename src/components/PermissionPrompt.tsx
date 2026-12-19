@@ -6,6 +6,7 @@ import { filetypeForPath, getSyntaxStyle } from "../syntaxStyle"
 import { planReplace, REPLACE_MAX_FILES } from "../tools/replace"
 import {
   PERMISSION_DECISIONS,
+  networkEnabled,
   permissionChoice,
   workspace,
   type PermissionDecision,
@@ -180,7 +181,8 @@ export function PermissionBody(props: { request: PermissionRequest }) {
     if (decision !== "always") return LABELS[decision]
     if (name() === "bash") {
       const word = String(args().command ?? "").trim().split(/\s+/)[0]
-      if (word) return `always allow “${word} …”`
+      const suffix = networkEnabled() ? " (won’t apply while 🌐 net is on)" : ""
+      if (word) return `always allow “${word} …”${suffix}`
     }
     return LABELS.always
   }
@@ -190,6 +192,9 @@ export function PermissionBody(props: { request: PermissionRequest }) {
       <box flexDirection="column">
         <text fg={sem().warning}>
           <b>{name()}</b>
+          <Show when={name() === "bash" && networkEnabled()}>
+            <span> 🌐 network on — this command can reach the internet and will ask every time</span>
+          </Show>
         </text>
         <box
           flexDirection="column"

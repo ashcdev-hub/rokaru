@@ -24,8 +24,9 @@ reads and edits files, runs commands and plans work.
   HTTPS.
 - **Optimised for oMLX.** Tuned for oMLX's streaming protocol, prefix caching and
   memory-guard behaviour.
-- **Sandboxed.** Shell commands run with **all network denied** and writes
-  confined to your workspace; sensitive paths are refused.
+- **Sandboxed.** Shell commands run with **network denied by default** (toggle
+  it for the session with `/net`; networked commands always prompt) and writes
+  confined to your workspace; sensitive paths are refused in both modes.
 - **Resumable sessions.** Transcripts are saved per working directory and can be resumed with `/sessions`; secrets are redacted at rest. Set `sessions.persist: false` for a RAM-only session.
 - **Self-tuning.** A private, content-free scorecard learns which model works
   best per task and suggests better choices.
@@ -105,6 +106,7 @@ closes an open panel first.
 | `/find <text>` | Jump through conversation matches. |
 | `/sessions` | Resume a saved session from this directory (or delete one). |
 | `/mcp` | Enable/disable MCP servers (all at once or one by one). |
+| `/net [on\|off]` | Toggle network access for `bash` commands this session (off by default; networked commands always prompt). |
 | `/skills` | List available skills. |
 | `/purge-cache` | Delete oMLX session KV-cache (server must be stopped). |
 | `/privacy-check` | Send a canary and scan oMLX for any on-disk trace. |
@@ -172,8 +174,14 @@ At startup rokaru offers **local** or **cloud**:
   environment override. Choosing a
   cloud model sends your prompts, selected files and tool output to that
   provider; review its retention policy before using it with sensitive code.
-- **Sandboxed tools.** `bash` runs under `sandbox-exec` with all network denied
-  and writes confined to the workspace + temp. File writes are workspace-confined.
+- **Sandboxed tools.** `bash` runs under `sandbox-exec` with network denied by
+  default and writes confined to the workspace + temp. File writes are
+  workspace-confined. `/net on` lifts only the network deny for the session —
+  write confinement and sensitive-path denies still apply, every networked
+  command prompts (remembered approvals and auto-approve never cover them),
+  and the prompt box shows 🌐 while it's on. Git remotes authenticate through
+  your ssh-agent (`SSH_AUTH_SOCK` is passed through only while on) or your
+  configured credential helper via the Keychain; `~/.ssh` stays denied.
 - **Protected paths.** Tools and the sandbox refuse to read `~/.ssh`, `~/.aws`,
   keychains, browser data, the oMLX config and other secret locations.
 - **Secrets.** The local oMLX key and cloud API keys come from env or the macOS
@@ -196,6 +204,7 @@ usage DB. Cloud prompts leave your machine for the selected provider. Run
   "inputHeight": 10,
   "sampling": { "temperature": 0.7, "topP": 0.95, "topK": 20, "maxTokens": 4096 },
   "web": { "enabled": false },
+  "sandbox": { "network": false },
   "mcp": { "servers": {} },
   "cloud": {
     "models": [
@@ -222,7 +231,9 @@ Keychain; `apiKeyEnv` optionally names an environment variable that overrides it
 (default `ROKARU_CLOUD_KEY`), and `maxModelLen` is optional context-window
 metadata for the meter. The `sessions`
 block controls local snapshots: set `dir` to move them, `persist: false` for a
-RAM-only session, or tune the per-project/age retention. Set `NO_COLOR` to force
+RAM-only session, or tune the per-project/age retention. `sandbox.network`
+sets whether launches start with bash network on (default off; `/net` toggles
+it per session, and writes stay confined either way). Set `NO_COLOR` to force
 reduced motion and high contrast. See [`src/config.ts`](src/config.ts) for every
 field and its default.
 

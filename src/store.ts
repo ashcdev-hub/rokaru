@@ -242,6 +242,38 @@ export function clearPendingImages(): void {
   setPendingImages([])
 }
 
+// Inline image attachments: a dropped/pasted image becomes a highlighted
+// `[Image N]` token inserted at the cursor (like opencode), with the data URL
+// stashed here and sent with the message on submit.
+export interface ImageBlock {
+  id: string
+  label: string
+  name: string
+  dataUrl: string
+}
+
+export const [imageBlocks, setImageBlocks] = createSignal<ImageBlock[]>([])
+
+export function addImageBlock(name: string, dataUrl: string): string {
+  const taken = new Set(imageBlocks().map((block) => block.label))
+  let n = imageBlocks().length + 1
+  let label = `[Image ${n}]`
+  while (taken.has(label)) label = `[Image ${++n}]`
+  setImageBlocks((prev) => [...prev, { id: nextId("image"), label, name, dataUrl }])
+  return label
+}
+
+export function clearImageBlocks(): void {
+  setImageBlocks([])
+}
+
+// Image blocks whose token is still present in the draft, in draft order.
+export function liveImageBlocks(text: string): ImageBlock[] {
+  return imageBlocks()
+    .filter((block) => text.includes(block.label))
+    .sort((a, b) => text.indexOf(a.label) - text.indexOf(b.label))
+}
+
 export interface FindNav {
   query: string
   hits: number[]

@@ -92,7 +92,7 @@ Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 | --- | --- |
 | `/model [name]` | Switch model mid-session: local models are re-fetched from oMLX (only chat-capable ones are listed), configured cloud models are listed alongside them, and `＋ add cloud model` saves a new one on the spot. |
 | `/plan` · `/build` | Toggle read-only planning / full editing. |
-| `/image <path>` | Attach an image to your next message. |
+| `/image <path>` | Insert an image as an inline `[Image N]` tag at the cursor. Dragging an image file onto the terminal does the same. |
 | `/compact` | Summarise the conversation to reclaim context. |
 | `/undo` · `/redo` | Revert / re-apply the model's last file edit. |
 | `/changes` | Review the files changed this session and revert one. |

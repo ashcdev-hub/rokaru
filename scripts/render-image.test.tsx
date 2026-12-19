@@ -21,18 +21,25 @@ store.setPromptTokens(21400)
 store.addUserMessage("what colours are in this image?", ["vision-test.png"])
 const id = store.startAssistantMessage()
 store.appendText(id, "text", "It is a red square with a blue square in the top-left.")
-store.addPendingImage({ name: "~/Desktop/screenshot.png (240 KB)", dataUrl: "data:image/png;base64,AA==" })
 
-const setup = await testRender(() => <ChatView onSubmit={() => {}} inputHeight={8} />, { width: 100, height: 30 })
+let handle: any
+const setup = await testRender(
+  () => <ChatView onSubmit={() => {}} inputHeight={8} onReady={(h) => (handle = h)} />,
+  { width: 100, height: 30 },
+)
 await setup.flush()
 await new Promise((r) => setTimeout(r, 200))
+await setup.flush()
+// Attach an image inline at the cursor, as a drag-and-drop would.
+handle.setText("look at this ")
+handle.attachImage("~/Desktop/screenshot.png", "data:image/png;base64,AA==")
 await setup.flush()
 const frame = setup.captureCharFrame()
 console.log(frame)
 
 const checks: [string, boolean][] = [
   ["user image chip", frame.includes("vision-test.png") && !frame.includes("🖼")],
-  ["pending image chip", frame.includes("screenshot.png") && frame.includes("send to attach")],
+  ["inline [Image 1] token in box", frame.includes("[Image 1]")],
   ["no raw paperclip dump", !frame.includes("📎")],
 ]
 setup.renderer.destroy()

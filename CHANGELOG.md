@@ -3,6 +3,17 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.21.1] - 2026-12-19
+
+### Fixed
+
+- **Inline image tags.** Dragging an image file onto the terminal (or pasting
+  its path) now inserts a highlighted `[Image N]` tag at the cursor inside the
+  text box instead of the raw path, matching OpenCode. The image is sent with
+  the message when you submit, and deleting the tag detaches it. `/image
+  <path>` now inserts the same inline tag. Removed the pending-image chips
+  above the prompt.
+
 ## [0.21.0] - 2026-12-15
 
 ### Added

@@ -12,6 +12,34 @@ const IMAGE_MIME: Record<string, string> = {
 
 export const MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
+// Split a bracketed-paste payload into path tokens, handling the quoting
+// terminals apply to paths containing spaces (e.g. `"my shot.png"`).
+// Returns null when the payload is empty. Callers decide whether the tokens
+// are usable (e.g. all existing image files).
+export function parseDroppedPaths(text: string): string[] | null {
+  const paths: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (/\s/.test(ch)) {
+      i++
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      const end = text.indexOf(ch, i + 1)
+      if (end < 0) return null
+      paths.push(text.slice(i + 1, end))
+      i = end + 1
+    } else {
+      let end = i
+      while (end < text.length && !/\s/.test(text[end])) end++
+      paths.push(text.slice(i, end))
+      i = end
+    }
+  }
+  return paths.length > 0 ? paths : null
+}
+
 export function mimeFor(path: string): string | undefined {
   return IMAGE_MIME[extname(path).toLowerCase()]
 }

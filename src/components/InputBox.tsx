@@ -4,17 +4,27 @@ import { defaultTextareaKeyBindings, SyntaxStyle, type KeyBinding, type Textarea
 import { usePaste, useTerminalDimensions } from "@opentui/solid"
 import { getTheme } from "../theme"
 import {
+  addImageBlock,
   addPasteBlock,
+  clearImageBlocks,
   clearPasteBlocks,
   consumeInputPrefill,
   expandPasteBlocks,
+  imageBlocks,
   inputHeightOverride,
   inputValue,
+  liveImageBlocks,
   pasteBlocks,
+  setImageBlocks,
   setPasteBlocks,
+  showToast,
   sidebarCols,
   status,
+  workspace,
 } from "../store"
+import { existsSync } from "node:fs"
+import { isAbsolute, resolve } from "node:path"
+import { imageDataUrl, mimeFor, parseDroppedPaths } from "../image"
 import { PromptPanel } from "./PromptPanel"
 
 const bindings: KeyBinding[] = [
@@ -36,6 +46,8 @@ export interface InputHandle {
   getText(): string
   clear(): void
   focus(): void
+  // Insert an inline [Image N] token at the cursor; returns the label.
+  attachImage(name: string, dataUrl: string): string
 }
 
 const MIN_ROWS = 3
@@ -58,17 +70,23 @@ let pasteStyleId = -1
 function ensurePasteStyle(): number {
   try {
     if (!pasteStyle) {
-      pasteStyle = SyntaxStyle.fromStyles({ [PASTE_STYLE_NAME]: { bg: getTheme().track } })
+      pasteStyle = SyntaxStyle.fromStyles({
+        [PASTE_STYLE_NAME]: { bg: getTheme().track },
+        "rokaru.image": { fg: getTheme().background, bg: getTheme().warn },
+      })
       pasteStyleId = pasteStyle.resolveStyleId(PASTE_STYLE_NAME) ?? -1
+      imageStyleId = pasteStyle.resolveStyleId("rokaru.image") ?? -1
     }
   } catch {
     pasteStyleId = -1
+    imageStyleId = -1
   }
   return pasteStyleId
 }
+let imageStyleId = -1
 
 export function InputBox(props: {
-  onSubmit: (text: string) => void
+  onSubmit: (text: string, images?: { name: string; dataUrl: string }[]) => void
   focused?: boolean
   height?: number
   onReady?: (handle: InputHandle) => void
@@ -82,6 +100,24 @@ export function InputBox(props: {
 
   usePaste((event: any) => {
     const text = new TextDecoder().decode(event.bytes ?? new Uint8Array())
+    // Dragging a file onto the terminal pastes its path (quoted when it has
+    // spaces). Attach it as an image instead of inserting the path as text.
+    const paths = parseDroppedPaths(text)
+    if (paths) {
+      const targets = paths.map((p) => (isAbsolute(p) ? p : resolve(workspace() || ".", p)))
+      if (targets.every((p) => mimeFor(p) && existsSync(p))) {
+        event.preventDefault()
+        for (const target of targets) {
+          try {
+            const { dataUrl } = imageDataUrl(target)
+            ref?.insertText(addImageBlock(target, dataUrl))
+          } catch (err) {
+            showToast(`image: ${(err as Error).message}`, "error")
+          }
+        }
+        return
+      }
+    }
     if (!shouldCollapsePaste(text)) return
     // Collapse the paste to a highlighted token, inserted at the cursor.
     event.preventDefault()
@@ -101,38 +137,54 @@ export function InputBox(props: {
   const submit = () => {
     if (!ref) return
     if (busy()) return
-    const text = expandPasteBlocks(ref.plainText).trim()
-    if (text.length === 0) return
+    const raw = ref.plainText
+    const images = liveImageBlocks(raw)
+    const text = expandPasteBlocks(raw).replace(/\[Image \d+\]/g, "").trim()
+    if (text.length === 0 && images.length === 0) return
     ref.clear()
     setContent("")
     clearPasteBlocks()
+    clearImageBlocks()
     props.onContentChange?.("")
-    props.onSubmit(text)
+    props.onSubmit(text, images)
   }
 
-  // Highlights track the paste tokens by rescanning on every change, so a
-  // deleted or edited token never leaves its highlight behind.
-  const syncPasteHighlights = (value: string) => {
-    const styleId = ensurePasteStyle()
-    if (styleId < 0 || !ref) return
+  // Highlights track the paste/image tokens by rescanning on every change, so
+  // a deleted or edited token never leaves its highlight behind.
+  const syncHighlights = (value: string) => {
+    ensurePasteStyle()
+    if (pasteStyleId < 0 || !ref) return
     ref.clearAllHighlights()
     for (const block of pasteBlocks()) {
       let from = 0
       for (;;) {
         const at = value.indexOf(block.label, from)
         if (at < 0) break
-        ref.addHighlightByCharRange({ start: at, end: at + block.label.length, styleId })
+        ref.addHighlightByCharRange({ start: at, end: at + block.label.length, styleId: pasteStyleId })
         from = at + block.label.length
+      }
+    }
+    if (imageStyleId >= 0) {
+      for (const block of imageBlocks()) {
+        let from = 0
+        for (;;) {
+          const at = value.indexOf(block.label, from)
+          if (at < 0) break
+          ref.addHighlightByCharRange({ start: at, end: at + block.label.length, styleId: imageStyleId })
+          from = at + block.label.length
+        }
       }
     }
   }
 
   const track = (value: string) => {
     setContent(value)
-    syncPasteHighlights(value)
-    // Drop any stashed paste whose token is no longer in the draft.
-    const live = pasteBlocks().filter((block) => value.includes(block.label))
-    if (live.length !== pasteBlocks().length) setPasteBlocks(live)
+    syncHighlights(value)
+    // Drop any stashed token whose label is no longer in the draft.
+    const livePastes = pasteBlocks().filter((block) => value.includes(block.label))
+    if (livePastes.length !== pasteBlocks().length) setPasteBlocks(livePastes)
+    const liveImages = imageBlocks().filter((block) => value.includes(block.label))
+    if (liveImages.length !== imageBlocks().length) setImageBlocks(liveImages)
     props.onContentChange?.(value)
   }
 
@@ -148,6 +200,11 @@ export function InputBox(props: {
         track("")
       },
       focus: () => ref?.focus(),
+      attachImage: (name, dataUrl) => {
+        const label = addImageBlock(name, dataUrl)
+        ref?.insertText(label)
+        return label
+      },
     }
     props.onReady?.(handle)
     if (ref && ensurePasteStyle() >= 0 && pasteStyle) ref.syntaxStyle = pasteStyle

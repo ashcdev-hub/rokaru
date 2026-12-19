@@ -963,9 +963,9 @@ export function App() {
         }
         const target = isAbsolute(arg) ? arg : resolve(workspace, arg)
         try {
-          const { dataUrl, bytes } = imageDataUrl(target)
-          store.addPendingImage({ name: `${arg} (${Math.round(bytes / 1024)} KB)`, dataUrl })
-          store.showToast(`attached ${arg}`)
+          const { dataUrl } = imageDataUrl(target)
+          if (inputHandle) inputHandle.attachImage(arg, dataUrl)
+          else store.addPendingImage({ name: arg, dataUrl })
         } catch (err) {
           store.showToast(`image: ${(err as Error).message}`, "error")
         }
@@ -1263,8 +1263,8 @@ export function App() {
     store.showToast(`theme · ${name} (created)`)
   }
 
-  const send = (text: string) => {
-    const attachments = store.pendingImages()
+  const send = (text: string, inlineImages?: { name: string; dataUrl: string }[]) => {
+    const attachments = inlineImages ?? store.pendingImages()
     store.clearPendingImages()
     store.clearFindNav()
     scrollTranscriptToBottom()
@@ -1292,7 +1292,7 @@ export function App() {
     })
   }
 
-  const submit = (text: string) => {
+  const submit = (text: string, images?: { name: string; dataUrl: string }[]) => {
     const full = text.trim()
     if (busy()) {
       queued = full
@@ -1303,7 +1303,7 @@ export function App() {
       runCommand(full)
       return
     }
-    send(full)
+    send(full, images)
   }
 
   const recall = (delta: number) => {

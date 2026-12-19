@@ -1,9 +1,8 @@
 /** @jsxImportSource @opentui/solid */
-import { For, Show } from "solid-js"
+import { Show } from "solid-js"
 import { getTheme } from "../theme"
 import { copyToClipboard } from "../clipboard"
 import { errorSuggestion } from "../errors"
-import { Pill, truncateLabel } from "./ui"
 import * as store from "../store"
 import { InputBox } from "./InputBox"
 import { MessageList } from "./MessageList"
@@ -21,7 +20,7 @@ import { ProgressBar } from "./ProgressBar"
 import type { InputHandle } from "./InputBox"
 
 export function ChatView(props: {
-  onSubmit: (text: string) => void
+  onSubmit: (text: string, images?: { name: string; dataUrl: string }[]) => void
   inputHeight: number
   onReady?: (handle: InputHandle) => void
   onContentChange?: (value: string) => void
@@ -71,20 +70,6 @@ export function ChatView(props: {
                         when={store.confirmRequest()}
                         fallback={
                           <>
-                            <Show when={store.pendingImages().length > 0}>
-                              <box flexDirection="row" flexShrink={0} paddingLeft={1}>
-                                <For each={store.pendingImages()}>
-                                  {(image) => (
-                                    <Pill
-                                      label={truncateLabel(image.name)}
-                                      fg={getTheme().background}
-                                      bg={getTheme().tool}
-                                    />
-                                  )}
-                                </For>
-                                <text fg={getTheme().dim}>send to attach</text>
-                              </box>
-                            </Show>
                             <CommandMenu />
                             <MentionMenu />
                             <InputBox

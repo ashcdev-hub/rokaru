@@ -3,6 +3,18 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.22.2] - 2026-12-20
+
+### Fixed
+
+- **Resumed sessions keep their `/net` state.** The network toggle is now
+  saved in the session snapshot and restored on resume (the resume toast
+  notes `🌐 network on`), instead of silently reverting to the config seed
+  after a relaunch — sandboxed bash previously lost network with a bare
+  `(deny network*)` profile (instant curl DNS failures) even though the
+  user had granted full tool permissions. Snapshots written before this
+  field existed load with network off until `/net on` is run once.
+
 ## [0.22.1] - 2026-12-20
 
 ### Fixed

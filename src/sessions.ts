@@ -64,6 +64,10 @@ export interface SessionSnapshot extends SessionMeta {
   promptTokens: number
   sessionStartedAt: number
   todos: TodoItem[]
+  // Session network toggle (/net) at save time, restored on resume so a
+  // resumed session keeps the capability state the user set. Snapshots
+  // written before this field existed load as false.
+  networkEnabled: boolean
 }
 
 export interface SessionWriteInput {
@@ -83,6 +87,7 @@ export interface SessionWriteInput {
   sessionStartedAt: number
   todos: TodoItem[]
   appVersion: string
+  networkEnabled?: boolean
 }
 
 export function newSessionId(): string {
@@ -357,6 +362,7 @@ function readSnapshot(dir: string, expectedId: string): SessionSnapshot | undefi
               ["pending", "in_progress", "completed"].includes((todo as TodoItem).status),
           )
         : [],
+      networkEnabled: parsed.networkEnabled === true,
     }
   } catch {
     return undefined
@@ -432,6 +438,7 @@ export function writeSession(input: SessionWriteInput): SessionMeta | undefined 
     promptTokens: input.promptTokens,
     sessionStartedAt: input.sessionStartedAt,
     todos: input.todos.map((todo) => ({ ...todo })),
+    networkEnabled: input.networkEnabled === true,
   }
   let text = JSON.stringify(snapshot)
   if (Buffer.byteLength(text) > MAX_SESSION_BYTES) {

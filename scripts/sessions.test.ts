@@ -74,6 +74,7 @@ const meta = writeSession({
   sessionStartedAt: 1000,
   todos: [{ content: "fix it", status: "in_progress" }],
   appVersion: "0.19.0",
+  networkEnabled: true,
 })
 check("writes a session", meta?.id === "session-1", JSON.stringify(meta))
 check("derives a redacted title", meta?.title.includes("[redacted]") === true, meta?.title)
@@ -92,6 +93,7 @@ check("writes a private project directory", (statSync(join(projectDir(config, wo
 const loaded = loadSession(config, workspace, "session-1")
 check("loads the snapshot", loaded.id === "session-1" && loaded.messageCount === 2)
 check("restores todos", loaded.todos[0]?.content === "fix it")
+check("restores the /net state", loaded.networkEnabled === true)
 check("restores metrics", loaded.metrics.outputTokens === 12)
 check("marks persisted tools as idle", loaded.messages[1]?.parts[2]?.kind === "tool" && loaded.messages[1]?.parts[2]?.live === false)
 check("history round-trips exactly", loaded.history[1]?.content === "the token sk-abcdefghijklmnopqrstuvwxyz is here")
@@ -121,6 +123,7 @@ writeSession({
   appVersion: "0.19.0",
 })
 check("multiple sessions are listed", listSessions(config, workspace).length === 2)
+check("a snapshot without the /net field loads as off", loadSession(config, workspace, "session-2").networkEnabled === false)
 
 deleteSession(config, workspace, "session-2")
 check("deletes a session", !existsSync(join(projectDir(config, workspace), "session-2")))

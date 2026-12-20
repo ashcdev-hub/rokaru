@@ -206,6 +206,7 @@ export function App() {
       store.provider(),
       store.model(),
       store.modelLimit(),
+      store.networkEnabled(),
     ].join("|")
     if (signature === lastSavedSignature) return
     try {
@@ -226,6 +227,7 @@ export function App() {
         sessionStartedAt: store.sessionStartedAt() || Date.now(),
         todos: store.todos(),
         appVersion: VERSION,
+        networkEnabled: store.networkEnabled(),
       })
       if (!meta) return
       lastSavedSignature = signature
@@ -652,6 +654,7 @@ export function App() {
     store.setContextPercent(snapshot.contextPercent)
     store.setMetrics(snapshot.metrics)
     store.setTodos(snapshot.todos)
+    store.setNetworkEnabled(snapshot.networkEnabled === true)
 
     let unavailable = ""
     if (provider === "cloud" && cloudResume) {
@@ -685,7 +688,10 @@ export function App() {
     lastSavedSignature = ""
     saveErrorShown = false
     store.setSessionsPanel(false)
-    store.showToast(`resumed · ${snapshot.title}${unavailable}`, unavailable ? "warn" : "success")
+    store.showToast(
+      `resumed · ${snapshot.title}${unavailable}${snapshot.networkEnabled ? " · 🌐 network on" : ""}`,
+      unavailable ? "warn" : "success",
+    )
   }
 
   const deleteSessionById = (id: string) => {

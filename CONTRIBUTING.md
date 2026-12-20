@@ -136,7 +136,8 @@ screen routing (chat, palette, `/mcp`, `/themes`, model picker, …).
   confined to the workspace + temp (`src/sandbox.ts`). The session `/net`
   toggle lifts only the network deny — it is a capability toggle, not an
   approval override: bash permission prompts work as usual while it's on
-  (remembered approvals and auto-approve apply), `SSH_AUTH_SOCK` passes
+  (remembered approvals and auto-approve apply), the on/off state is saved
+  in the session snapshot and restored on resume, `SSH_AUTH_SOCK` passes
   through only while on, and write confinement + sensitive-path denies apply
   in both modes. Post-edit
   diagnostics run under the same profile/env as the bash tool.

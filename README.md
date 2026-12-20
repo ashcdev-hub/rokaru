@@ -106,7 +106,7 @@ closes an open panel first.
 | `/find <text>` | Jump through conversation matches. |
 | `/sessions` | Resume a saved session from this directory (or delete one). |
 | `/mcp` | Enable/disable MCP servers (all at once or one by one). |
-| `/net [on\|off]` | Toggle network access for `bash` commands this session (off by default). |
+| `/net [on\|off]` | Toggle network access for `bash` commands this session (off by default; the state is saved with the session and restored on resume). |
 | `/skills` | List available skills. |
 | `/purge-cache` | Delete oMLX session KV-cache (server must be stopped). |
 | `/privacy-check` | Send a canary and scan oMLX for any on-disk trace. |
@@ -177,7 +177,8 @@ At startup rokaru offers **local** or **cloud**:
 - **Sandboxed tools.** `bash` runs under `sandbox-exec` with network denied by
   default and writes confined to the workspace + temp. File writes are
   workspace-confined. `/net on` lifts only the network deny for the session —
-  write confinement and sensitive-path denies still apply, bash permission
+  the on/off state is saved with the session snapshot and restored on resume.
+  Write confinement and sensitive-path denies still apply, bash permission
   prompts work as usual while it's on (remembered approvals and auto-approve
   apply as elsewhere), and the prompt box shows 🌐 while it's on. Git remotes
   authenticate through your ssh-agent (`SSH_AUTH_SOCK` is passed through only while on) or your

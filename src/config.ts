@@ -21,7 +21,7 @@ export interface SandboxConfig {
   extraWritePaths: string[]
   // Default session network state for the bash tool (/net). Off by default:
   // sandboxed commands then have no network at all. When true, launches start
-  // with network on — every networked command still prompts for approval.
+  // with network on; bash permission prompts then work as usual.
   network?: boolean
 }
 

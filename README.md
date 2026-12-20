@@ -25,7 +25,7 @@ reads and edits files, runs commands and plans work.
 - **Optimised for oMLX.** Tuned for oMLX's streaming protocol, prefix caching and
   memory-guard behaviour.
 - **Sandboxed.** Shell commands run with **network denied by default** (toggle
-  it for the session with `/net`; networked commands always prompt) and writes
+  it for the session with `/net`) and writes
   confined to your workspace; sensitive paths are refused in both modes.
 - **Resumable sessions.** Transcripts are saved per working directory and can be resumed with `/sessions`; secrets are redacted at rest. Set `sessions.persist: false` for a RAM-only session.
 - **Self-tuning.** A private, content-free scorecard learns which model works
@@ -106,7 +106,7 @@ closes an open panel first.
 | `/find <text>` | Jump through conversation matches. |
 | `/sessions` | Resume a saved session from this directory (or delete one). |
 | `/mcp` | Enable/disable MCP servers (all at once or one by one). |
-| `/net [on\|off]` | Toggle network access for `bash` commands this session (off by default; networked commands always prompt). |
+| `/net [on\|off]` | Toggle network access for `bash` commands this session (off by default). |
 | `/skills` | List available skills. |
 | `/purge-cache` | Delete oMLX session KV-cache (server must be stopped). |
 | `/privacy-check` | Send a canary and scan oMLX for any on-disk trace. |
@@ -177,10 +177,10 @@ At startup rokaru offers **local** or **cloud**:
 - **Sandboxed tools.** `bash` runs under `sandbox-exec` with network denied by
   default and writes confined to the workspace + temp. File writes are
   workspace-confined. `/net on` lifts only the network deny for the session —
-  write confinement and sensitive-path denies still apply, every networked
-  command prompts (remembered approvals and auto-approve never cover them),
-  and the prompt box shows 🌐 while it's on. Git remotes authenticate through
-  your ssh-agent (`SSH_AUTH_SOCK` is passed through only while on) or your
+  write confinement and sensitive-path denies still apply, bash permission
+  prompts work as usual while it's on (remembered approvals and auto-approve
+  apply as elsewhere), and the prompt box shows 🌐 while it's on. Git remotes
+  authenticate through your ssh-agent (`SSH_AUTH_SOCK` is passed through only while on) or your
   configured credential helper via the Keychain; `~/.ssh` stays denied.
 - **Protected paths.** Tools and the sandbox refuse to read `~/.ssh`, `~/.aws`,
   keychains, browser data, the oMLX config and other secret locations.

@@ -28,7 +28,7 @@ export function bashSandboxEnv(network = false): Record<string, string> {
 export const bashTool: ToolDef = {
   name: "bash",
   description:
-    "Run a shell command in the workspace. Writes are limited to the workspace and temp directories. The network is off unless the user enabled it for this session (/net); networked commands always ask for approval first.",
+    "Run a shell command in the workspace. Writes are limited to the workspace and temp directories. The network is off unless the user enabled it for this session (/net).",
   destructive: true,
   parameters: {
     type: "object",

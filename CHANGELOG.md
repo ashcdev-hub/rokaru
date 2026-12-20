@@ -3,6 +3,18 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.22.1] - 2026-12-20
+
+### Fixed
+
+- **`/net on` no longer prompts for every bash command.** The session network
+  toggle is now a capability toggle only: it lifts the sandbox network deny,
+  and bash permission approvals work as usual while it's on — a remembered
+  "always allow" or `/allow-all` now sticks instead of being overridden on
+  every call (including purely local follow-ups such as grepping a downloaded
+  file). The permission prompt's "will ask every time" banner and the
+  always-allow option's "(won't apply while 🌐 net is on)" suffix are gone.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added

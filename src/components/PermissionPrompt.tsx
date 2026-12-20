@@ -181,8 +181,7 @@ export function PermissionBody(props: { request: PermissionRequest }) {
     if (decision !== "always") return LABELS[decision]
     if (name() === "bash") {
       const word = String(args().command ?? "").trim().split(/\s+/)[0]
-      const suffix = networkEnabled() ? " (won’t apply while 🌐 net is on)" : ""
-      if (word) return `always allow “${word} …”${suffix}`
+      if (word) return `always allow “${word} …”`
     }
     return LABELS.always
   }
@@ -193,7 +192,7 @@ export function PermissionBody(props: { request: PermissionRequest }) {
         <text fg={sem().warning}>
           <b>{name()}</b>
           <Show when={name() === "bash" && networkEnabled()}>
-            <span> 🌐 network on — this command can reach the internet and will ask every time</span>
+            <span> 🌐 network on for this session — this command can reach the internet</span>
           </Show>
         </text>
         <box

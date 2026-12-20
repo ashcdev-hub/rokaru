@@ -6,9 +6,9 @@ export function permissionKey(name: string, args: any): string {
 }
 
 // Whether a tool call still needs a permission prompt. `autoApprove` is the
-// session-wide "allow all tools" switch. `forceAsk` overrides every
-// remembered approval — used for bash while session network (/net) is on,
-// so a networked command is approved consciously, every time.
+// session-wide "allow all tools" switch. Session network (/net on) is a
+// capability toggle only — it is not passed here, so remembered approvals
+// and auto-approve apply to bash exactly as they do with network off.
 export function needsPermission(input: {
   name: string
   destructive: boolean
@@ -16,9 +16,7 @@ export function needsPermission(input: {
   autoApprove: boolean
   isToolAllowed: (key: string) => boolean
   isCommandAllowed: (word: string) => boolean
-  forceAsk?: boolean
 }): boolean {
-  if (input.forceAsk) return true
   if (!input.destructive || input.autoApprove) return false
   const key = permissionKey(input.name, input.args)
   return input.name === "bash" ? !input.isCommandAllowed(key) : !input.isToolAllowed(key)

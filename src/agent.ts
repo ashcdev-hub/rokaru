@@ -92,7 +92,7 @@ function systemPrompt(config: RokaruConfig, planMode: boolean, workspace: string
     : " You are in BUILD mode: you may edit files and run commands, asking permission as required."
   const netOn = store.networkEnabled()
   const netClause = netOn
-    ? " Session network is ENABLED by the user (/net on): bash commands can reach the internet (git push/pull, curl, package installs) and each one asks the user for approval first. If a networked command is denied, do not retry around it. Never print tokens, keys, or credential contents."
+    ? " Session network is ENABLED by the user (/net on): bash commands can reach the internet (git push/pull, curl, package installs). If a networked command is denied, do not retry around it. Never print tokens, keys, or credential contents."
     : ""
   const web = config.web?.enabled
     ? " You can search the web read-only with web_search, then read a result with web_fetch. You cannot post or send data anywhere." +
@@ -662,9 +662,6 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
         autoApprove: store.autoApprove(),
         isToolAllowed: store.isToolAllowed,
         isCommandAllowed: store.isCommandAllowed,
-        // While session network is on, bash always asks — remembered
-        // approvals and auto-approve never cover a networked command.
-        forceAsk: call.name === "bash" && store.networkEnabled(),
       })
     ) {
       const decision = await store.requestPermission(call.name, call.args || "{}", true)

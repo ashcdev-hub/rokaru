@@ -46,28 +46,28 @@ check(
     isCommandAllowed: (w: string) => w === "git",
   }) === true,
 )
+// /net on is a capability toggle only: remembered approvals and
+// auto-approve apply to bash exactly as with network off.
 check(
-  "forceAsk (network on) prompts despite autoApprove",
+  "autoApprove skips a networked command (net on)",
   needsPermission({
     name: "bash",
     destructive: true,
-    args: { command: "git push" },
+    args: { command: "curl -s https://example.com" },
     autoApprove: true,
-    forceAsk: true,
     ...deny,
-  }) === true,
+  }) === false,
 )
 check(
-  "forceAsk (network on) prompts despite a remembered command",
+  "a remembered command skips the prompt (net on)",
   needsPermission({
     name: "bash",
     destructive: true,
-    args: { command: "git push" },
+    args: { command: "grep -n form /tmp/omlx.html" },
     autoApprove: false,
-    forceAsk: true,
     isToolAllowed: () => false,
-    isCommandAllowed: (w: string) => w === "git",
-  }) === true,
+    isCommandAllowed: (w: string) => w === "grep",
+  }) === false,
 )
 
 console.log(`\n${pass} passed, ${fail} failed`)

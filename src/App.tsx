@@ -268,7 +268,7 @@ export function App() {
     if (config.web?.enabled) store.showToast("web access enabled (read-only)", "info")
     store.setNetworkEnabled(config.sandbox?.network === true)
     if (config.sandbox?.network === true)
-      store.showToast("network enabled for bash — networked commands ask first (/net off)", "warn")
+      store.showToast("network enabled for bash (/net off)", "warn")
     // MCP servers are opt-in per session: never autostart, so a fresh launch
     // always has none connected (fast prompt, no extra tool schemas).
     const mcpEntries = Object.entries(config.mcp?.servers ?? {})
@@ -903,7 +903,7 @@ export function App() {
         store.setNetworkEnabled(next)
         store.showToast(
           next
-            ? "network ON for bash — networked commands will ask for approval first"
+            ? "network ON for bash"
             : "network OFF for bash",
           next ? "warn" : "info",
         )

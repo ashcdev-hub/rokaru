@@ -36,6 +36,15 @@ export function friendlyError(error: unknown, context: ErrorContext = {}): strin
       ? `The cloud provider does not have ${model}. Check the model id in cloud.models.`
       : `oMLX does not have ${model} loaded. Load it in oMLX (or pick another with /model) and try again.`
   }
+  if (
+    /http 400/.test(lower) &&
+    /temperature|top_p|top_k|min_p|repetition_penalty|presence_penalty|sampling|invalid.{0,30}(value|parameter|param)/.test(lower)
+  ) {
+    return (
+      `${cloud ? "The cloud provider" : "oMLX"} rejected the sampling settings for ${model} (HTTP 400). ` +
+      "Check the sampling values in your rokaru config and try again."
+    )
+  }
   if (/prefill memory guard|prefill would require|dynamic ceiling|memory guard|out of memory/.test(lower)) {
     return (
       "oMLX ran out of memory to process this request (prefill memory guard). This is a RAM limit, not the model's " +
@@ -60,6 +69,7 @@ export function errorSuggestion(message: string): string | undefined {
       ? "Check the cloud model's API key in the setup form, then retry."
       : "Set ROKARU_OMLX_KEY or check the macOS Keychain entry, then retry."
   }
+  if (lower.includes("rejected the sampling")) return "Fix the sampling values in config.json, then retry."
   if (lower.includes("does not have") && lower.includes("loaded")) return "Use /model to choose a model that's loaded in oMLX."
   if (lower.includes("out of memory")) return "Close other apps, pick a smaller model, or lower its context window in oMLX."
   if (lower.includes("too big for this model's context")) return "Use /compact, or start a new chat."

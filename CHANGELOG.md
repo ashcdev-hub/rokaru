@@ -3,6 +3,21 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.22.3] - 2026-12-30
+
+### Fixed
+
+- **oMLX 0.8.9 compatibility.** Truncated tool calls are now handled safely:
+  oMLX 0.8.9 reports a tool call cut off by `max_tokens` with
+  `finish_reason: "length"`, and rokaru discards the whole batch (never
+  executing partial-JSON arguments or entering it in history) with a clear
+  "raise `sampling.maxTokens`" notice instead of running it. Invalid sampling
+  parameters (HTTP 400 in oMLX 0.8.9) are surfaced immediately with a
+  config-pointing message instead of being retried. Both fixes apply to cloud
+  models too. oMLX 0.8.9's new per-model `additional_aliases` are now
+  recognised everywhere a primary alias is (model warm-up, sidebar residency,
+  session resume, context-limit lookup); older oMLX servers are unaffected.
+
 ## [0.22.2] - 2026-12-20
 
 ### Fixed

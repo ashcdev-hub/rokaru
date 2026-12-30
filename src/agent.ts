@@ -356,6 +356,21 @@ export function isContextOverflow(error: Error): boolean {
   )
 }
 
+// oMLX 0.8.9 returns a per-request HTTP 400 for an invalid sampling value
+// rather than failing every running request. Re-sending the same request
+// cannot succeed, so the turn loop surfaces it instead of retrying. Kept
+// narrow: other HTTP 400s (e.g. the prefill memory guard) keep existing
+// handling.
+export function isSamplingValidationError(error: Error): boolean {
+  const m = (error.message || "").toLowerCase()
+  return (
+    /http 400/.test(m) &&
+    /temperature|top_p|top_k|min_p|repetition_penalty|presence_penalty|sampling|invalid.{0,30}(value|parameter|param)/.test(
+      m,
+    )
+  )
+}
+
 // Post-edit diagnostics run under the same sandbox as the bash tool —
 // a workspace's own check script must not get unsandboxed execution just
 // because the harness auto-detected it.
@@ -783,6 +798,8 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
         } catch (err) {
           const error = err as Error
           if (error.name === "AbortError") throw err
+          // Invalid sampling parameters: resending the same request can't help.
+          if (isSamplingValidationError(error)) throw err
           // Context full: compact once (keeping the current request) and retry.
           if (isContextOverflow(error) && !compacted) {
             compacted = true
@@ -805,12 +822,29 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
 
       const ordered = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
 
-      if (ordered.length === 0) {
-        history.push({ role: "assistant", content: result.content })
+      // A reply cut off at the output limit ends the turn. When it carries
+      // tool calls (oMLX 0.8.9 reports these as finish_reason "length"), the
+      // whole batch is discarded: its arguments may be partial JSON, so it is
+      // never executed and never enters history.
+      if (ordered.length === 0 || result.finishReason === "length") {
+        const truncatedTools = result.finishReason === "length" && ordered.length > 0
+        if (truncatedTools) {
+          for (const call of ordered) {
+            store.updateToolPart(assistantId, call.id, {
+              status: "error",
+              result: "truncated at the output limit — not run",
+            })
+          }
+          if (result.content) history.push({ role: "assistant", content: result.content })
+        } else {
+          history.push({ role: "assistant", content: result.content })
+        }
         if (result.finishReason === "length") {
           const limit = resolveSampling(config, options.model).maxTokens
           store.addInfoMessage(
-            `(the reply hit the ${limit}-token output limit and was cut off — raise sampling.maxTokens, or send "continue" to resume)`,
+            truncatedTools
+              ? `(the tool call hit the ${limit}-token output limit and was cut off, so it was discarded without running — raise sampling.maxTokens, or send "continue" to retry)`
+              : `(the reply hit the ${limit}-token output limit and was cut off — raise sampling.maxTokens, or send "continue" to resume)`,
           )
         }
         store.setStatus("idle")

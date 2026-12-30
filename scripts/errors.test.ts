@@ -1,5 +1,5 @@
 import { friendlyError, errorSuggestion } from "../src/errors"
-import { isContextOverflow } from "../src/agent"
+import { isContextOverflow, isSamplingValidationError } from "../src/agent"
 
 let pass = 0
 let fail = 0
@@ -40,6 +40,32 @@ check(
   isContextOverflow(new Error("oMLX prefill memory guard rejected this prompt")) === false,
 )
 check("isContextOverflow catches real context errors", isContextOverflow(new Error("context length exceeded")) === true)
+
+const sampling = friendlyError(
+  new Error("oMLX HTTP 400: invalid value for temperature: must be between 0 and 2"),
+  ctx,
+)
+check("invalid sampling is explained", /rejected the sampling/i.test(sampling), sampling)
+check("sampling suggestion points at config", /fix the sampling/i.test(errorSuggestion(sampling) ?? ""))
+
+check(
+  "isSamplingValidationError catches sampling 400s",
+  isSamplingValidationError(new Error("oMLX HTTP 400: Invalid temperature value")) === true,
+)
+check(
+  "isSamplingValidationError catches generic invalid-parameter 400s",
+  isSamplingValidationError(new Error("oMLX HTTP 400: invalid parameter 'foo'")) === true,
+)
+check(
+  "isSamplingValidationError ignores memory-guard 400s",
+  isSamplingValidationError(
+    new Error("oMLX HTTP 400: oMLX prefill memory guard rejected this prompt"),
+  ) === false,
+)
+check(
+  "isSamplingValidationError ignores non-400 sampling errors",
+  isSamplingValidationError(new Error("oMLX HTTP 500: invalid temperature")) === false,
+)
 
 const abort = friendlyError(Object.assign(new Error("x"), { name: "AbortError" }), ctx)
 check("abort is reported plainly", abort === "aborted", abort)

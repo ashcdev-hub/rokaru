@@ -15,6 +15,7 @@ import {
 } from "./privacyCheck"
 import {
   chatCapableModels,
+  findModelStatus,
   health,
   listModelStatus,
   listModels,
@@ -472,7 +473,7 @@ export function App() {
       return
     }
     store.setModel(model.id)
-    const entry = store.modelStatus().find((s) => s.id === model.id || s.alias === model.id)
+    const entry = findModelStatus(store.modelStatus(), model.id)
     store.setModelLimit(entry?.maxContextWindow ?? model.maxModelLen)
     store.showToast(`model · ${model.id}`)
     warmUp(model.id)
@@ -665,9 +666,7 @@ export function App() {
       store.setOmlxVersion(undefined)
       store.setModels([])
     } else if (provider === "omlx" && snapshot.model.length > 0) {
-      const statusEntry = store
-        .modelStatus()
-        .find((entry) => entry.id === snapshot.model || entry.alias === snapshot.model)
+      const statusEntry = findModelStatus(store.modelStatus(), snapshot.model)
       const modelId = statusEntry?.sourceModelId ?? statusEntry?.id ?? snapshot.model
       const available = store.models().find((entry) => entry.id === modelId)
       if (available) {

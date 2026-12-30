@@ -94,6 +94,9 @@ export interface ModelStatus {
   actualSize: number
   modelType: string
   alias?: string
+  // oMLX 0.8.9 extra API names for the same physical model. Absent on the
+  // base entry of older servers and on exposed-profile entries.
+  additionalAliases?: string[]
   thinkingDefault: boolean | null
   // Effective context window oMLX will actually serve (preferred over the
   // /v1/models max_model_len when present).
@@ -187,12 +190,22 @@ export interface ResidencyTarget {
   virtual: boolean
 }
 
+// Find the status entry serving `modelId`: exact id first, then the primary
+// alias, then oMLX 0.8.9 additional aliases — so an alias never steals
+// another model's exact id.
+export function findModelStatus(status: ModelStatus[], modelId: string): ModelStatus | undefined {
+  return (
+    status.find((s) => s.id === modelId) ??
+    status.find((s) => s.alias === modelId) ??
+    status.find((s) => s.additionalAliases?.includes(modelId))
+  )
+}
+
 export function resolveResidencyTarget(status: ModelStatus[], modelId: string): ResidencyTarget {
   // No status data (older server or transient failure): fall back to the id
   // as-is so best-effort warm-up still happens.
   if (status.length === 0) return { id: modelId, loaded: false, virtual: false }
-  const entry =
-    status.find((s) => s.id === modelId) ?? status.find((s) => s.alias === modelId)
+  const entry = findModelStatus(status, modelId)
   if (!entry) return { id: modelId, loaded: false, virtual: true }
   return {
     id: entry.sourceModelId ?? entry.id,
@@ -295,6 +308,11 @@ export async function listModelStatus(opts: ClientOptions, timeoutMs = 5000): Pr
       actualSize: typeof m?.actual_size === "number" ? m.actual_size : 0,
       modelType: String(m?.model_type ?? ""),
       alias: typeof m?.model_alias === "string" ? m.model_alias : undefined,
+      additionalAliases: Array.isArray(m?.additional_aliases)
+        ? m.additional_aliases.filter(
+            (a: unknown): a is string => typeof a === "string" && a.length > 0,
+          )
+        : undefined,
       thinkingDefault: typeof m?.thinking_default === "boolean" ? m.thinking_default : null,
       maxContextWindow:
         typeof m?.max_context_window === "number" ? m.max_context_window : undefined,

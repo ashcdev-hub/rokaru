@@ -5,6 +5,7 @@ import { getSemanticTheme, getTheme, sg } from "../theme"
 import { contextPercent, gitBranch, mcpServers, metrics, model, modelLimit, modelLoading, modelStatus, omlxVersion, promptTokens, provider, reduceMotion, serverHealth, sessionPersist, sessionStartedAt, sessionTitle, todos } from "../store"
 import { formatCompact, formatInt, formatRate, formatSeconds } from "../metrics"
 import { contextColour } from "../gradient"
+import { findModelStatus } from "../omlx"
 import { VERSION } from "../version"
 
 const BAR_WIDTH = 22
@@ -135,7 +136,7 @@ export function Sidebar(props: { width?: number }) {
     if (provider() === "cloud") return model() || ""
     if (modelLoading()) return "loading…"
     const name = model()
-    const entry = modelStatus().find((s) => s.id === name || s.alias === name)
+    const entry = findModelStatus(modelStatus(), name)
     if (!entry) return name || ""
     const state = entry.loaded ? "ready" : entry.is_loading ? "loading…" : "idle"
     const size = formatGB(entry.actualSize)
@@ -185,7 +186,7 @@ export function Sidebar(props: { width?: number }) {
           fg={
             provider() === "cloud"
               ? getTheme().accent
-              : modelStatus().find((s) => s.id === model() || s.alias === model())?.loaded
+              : findModelStatus(modelStatus(), model())?.loaded
                 ? getTheme().good
                 : getTheme().dim
           }

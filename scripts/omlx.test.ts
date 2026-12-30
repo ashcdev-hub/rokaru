@@ -1,5 +1,6 @@
 import {
   chatCapableModels,
+  findModelStatus,
   health,
   listModelStatus,
   listModels,
@@ -119,6 +120,40 @@ check("origin keeps a bare host", serverOrigin("http://127.0.0.1:8000") === "htt
       s[0]?.maxTokens === 8192 &&
       s[0]?.reasoningLevels?.join(",") === "off,low,high",
   )
+}
+
+// listModelStatus: oMLX 0.8.9 additional_aliases
+{
+  globalThis.fetch = (async () =>
+    jsonResponse({
+      models: [
+        { id: "a", loaded: true, model_type: "llm", additional_aliases: ["coding", 42, "", "fast"] },
+        { id: "b", loaded: false, model_type: "llm" },
+      ],
+    })) as typeof fetch
+  const s = await listModelStatus(opts)
+  check("status maps additional_aliases, dropping junk", s[0]?.additionalAliases?.join(",") === "coding,fast")
+  check("status leaves additionalAliases undefined when absent", s[1]?.additionalAliases === undefined)
+}
+
+// findModelStatus / residency: additional aliases resolve, exact ids win
+{
+  const status = [
+    { id: "base", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", additionalAliases: ["coding", "other"], thinkingDefault: null },
+    { id: "other", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", alias: "coding", thinkingDefault: null },
+  ]
+  // Passes run exact id, then primary alias, then additional aliases, so
+  // "coding" resolves via other's primary alias and "other" via its exact id,
+  // even though base lists both as additional aliases.
+  check("primary alias beats additional alias", findModelStatus(status, "coding")?.id === "other")
+  check("exact id beats additional alias", findModelStatus(status, "other")?.id === "other")
+  const added = [
+    { id: "base", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", additionalAliases: ["coding"], thinkingDefault: null },
+    { id: "other", loaded: true, is_loading: false, pinned: false, actualSize: 0, modelType: "llm", thinkingDefault: null },
+  ]
+  const byAdded = resolveResidencyTarget(added, "coding")
+  check("additional alias resolves to physical id", byAdded.id === "base" && byAdded.loaded && !byAdded.virtual)
+  check("eviction skips the additional-alias target", residentEvictionIds(added, "coding").join(",") === "other")
 }
 
 // resolve a profile/alias to its physical id and its residency

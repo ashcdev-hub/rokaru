@@ -42,7 +42,7 @@ reads and edits files, runs commands and plans work.
 **Requirements:** macOS on Apple Silicon and [Bun](https://bun.sh). For local
 models you need an [oMLX](https://github.com/jundot/omlx) server already running
 with a model loaded; cloud models need an OpenAI-compatible endpoint and an API
-key in the environment. rokaru is tested against oMLX 0.8.x and degrades
+key in the environment. rokaru is tested against oMLX 0.8.9 and degrades
 gracefully on older builds: fields and endpoints added in 0.8 are used when
 present, and the previous behaviour is kept when they aren't.
 
@@ -124,9 +124,12 @@ interrupt · `pgup`/`pgdn` scroll · `ctrl+r` reasoning · `ctrl+o` toggle tools
 At startup rokaru offers **local** or **cloud**:
 
 - **Local** asks oMLX which models it has and lists only the ones that can serve
-  chat (LLMs and VLMs). Aliases and exposed profiles (`model:profile`) are
-  resolved to their underlying model when warming it, so the first prompt is
-  already loaded. The sidebar shows the connected oMLX version, and the context
+  chat (LLMs and VLMs). Aliases — including oMLX 0.8.9's additional aliases —
+  and exposed profiles (`model:profile`) are resolved to their underlying
+  model when warming it, so the first prompt is already loaded. A reply cut
+  off at the output limit (`finish_reason: "length"`) whose tool calls are
+  incomplete is discarded without running them, with a notice suggesting a
+  larger `sampling.maxTokens`. The sidebar shows the connected oMLX version, and the context
   meter follows the model's effective `max_context_window` when the server
   reports one.
 - **Cloud** lists the entries in `cloud.models`. If none are configured, the

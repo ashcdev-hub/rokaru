@@ -2,7 +2,7 @@
   <img src="assets/rokaru.png" alt="rokaru" width="420">
 </p>
 
-<h3 align="center">A local-first AI coding agent for <a href="https://github.com/jundot/omlx">oMLX</a> and OpenAI-compatible cloud models.</h3>
+<h3 align="center">A local-first AI coding agent for <a href="https://github.com/jundot/omlx">oMLX</a></h3>
 
 <p align="center">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS-black?style=flat-square">

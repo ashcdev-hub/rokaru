@@ -209,6 +209,18 @@ function effectiveDestructive(tool: { destructive: boolean; destructiveFor?: (ar
   return tool.destructiveFor ? tool.destructiveFor(parseArgs(rawArgs)) : tool.destructive
 }
 
+// Raised when a stream produces no visible content or tool call within the
+// configured thinking deadline (agent.thinkingTimeoutMs). Distinct from a
+// user abort so runTurn can inject an "answer now" retry instead of stopping.
+export class ThinkingTimeoutError extends Error {
+  readonly timeoutMs: number
+  constructor(timeoutMs: number) {
+    super(`model produced no response within ${timeoutMs}ms`)
+    this.name = "ThinkingTimeoutError"
+    this.timeoutMs = timeoutMs
+  }
+}
+
 async function streamOnce(
   options: TurnOptions,
   assistantId: string,
@@ -266,6 +278,26 @@ async function streamOnce(
       store.setPrefill(undefined)
     }
   }
+  // Thinking deadline: bounds the time from stream start to the first visible
+  // content or tool call. Reasoning and prefill-progress events do not extend
+  // it, so a model that only deliberates cannot run on indefinitely. Linked
+  // to the turn signal so a user interrupt still aborts immediately.
+  const thinkingTimeoutMs = options.config.agent?.thinkingTimeoutMs ?? 0
+  const streamCtl = new AbortController()
+  const onOuterAbort = () => streamCtl.abort()
+  if (options.signal.aborted) streamCtl.abort()
+  else options.signal.addEventListener("abort", onOuterAbort, { once: true })
+  let timedOut = false
+  const thinkingTimer =
+    thinkingTimeoutMs > 0 && !streamCtl.signal.aborted
+      ? setTimeout(() => {
+          timedOut = true
+          streamCtl.abort()
+        }, thinkingTimeoutMs)
+      : undefined
+  const clearThinkingTimer = () => {
+    if (thinkingTimer) clearTimeout(thinkingTimer)
+  }
   try {
     for await (const event of streamChat(
       { baseURL: options.baseURL, apiKey: options.apiKey, allowRemote: options.allowRemote },
@@ -277,7 +309,7 @@ async function streamOnce(
         standard: options.allowRemote === true,
         ...samplingParams(options),
       },
-      options.signal,
+      streamCtl.signal,
     )) {
       if (event.type === "progress") {
         store.setPrefill({ total: event.total, cache: event.cache, processed: event.processed, timeMs: event.timeMs })
@@ -290,6 +322,7 @@ async function streamOnce(
         reasoning += event.text
         flush(false)
       } else if (event.type === "content") {
+        clearThinkingTimer()
         markStreamed()
         if (!firstTokenAt) {
           firstTokenAt = performance.now()
@@ -309,6 +342,7 @@ async function streamOnce(
         content += event.text
         flush(false)
       } else if (event.type === "toolCall") {
+        clearThinkingTimer()
         markStreamed()
         toolCallCount.n += 1
         const entry = toolCalls.get(event.index) ?? { id: event.id ?? `call_${event.index}`, name: "", args: "" }
@@ -331,6 +365,9 @@ async function streamOnce(
       }
     }
   } catch (err) {
+    // Our own thinking deadline, not a user abort: surface it distinctly so
+    // runTurn can inject an "answer now" retry.
+    if (timedOut && !options.signal.aborted) throw new ThinkingTimeoutError(thinkingTimeoutMs)
     // A server that rejects return_progress: stop asking and retry this stream.
     if (wantProgress && !streamed && /return_progress/i.test((err as Error).message)) {
       store.setPrefillSupported(false)
@@ -338,6 +375,9 @@ async function streamOnce(
       return streamOnce(options, assistantId)
     }
     throw err
+  } finally {
+    clearThinkingTimer()
+    options.signal.removeEventListener("abort", onOuterAbort)
   }
   flush(true)
   store.commitStream()
@@ -764,6 +804,7 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
     let round = 0
     let compacted = false
     let ranDiagnostics = false
+    let thinkingRetries = 0
     // Bound total tool rounds so a confused model can't spin forever.
     for (;;) {
       round += 1
@@ -797,6 +838,25 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
           break
         } catch (err) {
           const error = err as Error
+          if (error instanceof ThinkingTimeoutError) {
+            store.commitStream()
+            if (thinkingRetries >= 2) {
+              store.addInfoMessage(
+                `(the model produced no response within ${error.timeoutMs >= 1000 ? `${Math.round(error.timeoutMs / 1000)}s` : `${error.timeoutMs}ms`} of thinking, even after being asked twice to answer now — stopped. Raise agent.thinkingTimeoutMs in your config if this model needs longer.)`,
+              )
+              store.setStatus("idle")
+              store.setStatusDetail("")
+              return
+            }
+            thinkingRetries += 1
+            history.push({
+              role: "user",
+              content:
+                "System note: you have spent too long thinking without producing a response. Stop deliberating now and reply with your best answer, or make the tool call you need.",
+            })
+            store.showToast("thinking timeout — asked the model to answer now", "warn")
+            continue
+          }
           if (error.name === "AbortError") throw err
           // Invalid sampling parameters: resending the same request can't help.
           if (isSamplingValidationError(error)) throw err

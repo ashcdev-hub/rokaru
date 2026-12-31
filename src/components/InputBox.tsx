@@ -140,7 +140,10 @@ export function InputBox(props: {
     const text = expandPasteBlocks(raw).replace(/\[Image \d+\]/g, "").trim()
     // Busy: slash commands still run (menus stay usable mid-turn); anything
     // else is silently dropped and the draft stays untouched.
-    if (busy() && !text.startsWith("/")) return
+    if (busy() && !text.startsWith("/")) {
+      showToast("busy — esc to interrupt · text kept in draft", "warn")
+      return
+    }
     const images = liveImageBlocks(raw)
     if (text.length === 0 && images.length === 0) return
     ref.clear()

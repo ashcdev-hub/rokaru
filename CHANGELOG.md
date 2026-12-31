@@ -3,6 +3,29 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.22.4] - 2026-12-31
+
+### Fixed
+
+- **esc reliably interrupts a working turn.** Pressing **esc** while the agent
+  is working now opens the interrupt chooser ahead of any open overlay panel,
+  palette or find navigation (previously the first esc(s) just closed the
+  panel), and a second **esc** stops the turn. **Esc** during a permission
+  prompt now denies it *and* stops the turn (previously it only denied that
+  one prompt, so a model issuing repeated tool calls could outlast esc).
+  Submitting plain text while busy now shows a "busy — esc to interrupt"
+  toast instead of silently doing nothing (the draft is kept).
+
+### Added
+
+- **Thinking timeout (`agent.thinkingTimeoutMs`, default 90s).** A stream may
+  spend at most this long before its first visible content or tool call —
+  reasoning and prefill progress don't extend the deadline. On expiry the
+  stream is aborted, an "answer now" note is injected and the request retried
+  (up to twice per turn); if the model still hasn't responded the turn stops
+  cleanly with a notice. Set `0` to disable, or raise it for models that
+  legitimately deliberate longer.
+
 ## [0.22.3] - 2026-12-30
 
 ### Fixed

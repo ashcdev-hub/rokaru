@@ -1483,6 +1483,40 @@ export function App() {
       return
     }
 
+    // While busy, esc opens the interrupt chooser ahead of the overlay
+    // panels below (they're usable mid-turn, so their esc handlers would
+    // otherwise swallow the first esc(s) just closing the panel).
+    // Permission/question/confirm keep their own esc semantics below.
+    if (busy() && !store.permission() && !store.question() && !store.confirmRequest()) {
+      if (store.interruptMenu()) {
+        if (key.name === "escape") {
+          key.preventDefault()
+          // A second esc while the chooser is open means "stop now" (same as
+          // pressing 1): abort the turn and return to a clean prompt.
+          resolveInterrupt(0)
+        } else if (key.name === "up") {
+          key.preventDefault()
+          store.moveInterruptIndex(-1)
+        } else if (key.name === "down") {
+          key.preventDefault()
+          store.moveInterruptIndex(1)
+        } else if (/^[1-3]$/.test(key.name ?? "")) {
+          key.preventDefault()
+          resolveInterrupt(Number(key.name) - 1)
+        } else if (key.name === "return" || key.name === "enter") {
+          key.preventDefault()
+          resolveInterrupt(store.interruptIndex())
+        }
+        return
+      }
+      if (key.name === "escape") {
+        key.preventDefault()
+        store.setInterruptIndex(0)
+        store.setInterruptMenu(true)
+        return
+      }
+    }
+
     if (store.palette()) {
       if (key.ctrl || key.meta) return
       const actions = visiblePaletteActions()
@@ -1667,28 +1701,6 @@ export function App() {
       return
     }
 
-    if (store.interruptMenu()) {
-      if (key.name === "escape") {
-        key.preventDefault()
-        // A second esc while the chooser is open means "stop now" (same as
-        // pressing 1): abort the turn and return to a clean prompt.
-        resolveInterrupt(0)
-      } else if (key.name === "up") {
-        key.preventDefault()
-        store.moveInterruptIndex(-1)
-      } else if (key.name === "down") {
-        key.preventDefault()
-        store.moveInterruptIndex(1)
-      } else if (/^[1-3]$/.test(key.name ?? "")) {
-        key.preventDefault()
-        resolveInterrupt(Number(key.name) - 1)
-      } else if (key.name === "return" || key.name === "enter") {
-        key.preventDefault()
-        resolveInterrupt(store.interruptIndex())
-      }
-      return
-    }
-
     if (store.confirmRequest()) {
       if (key.name === "y") {
         key.preventDefault()
@@ -1720,9 +1732,16 @@ export function App() {
       } else if (key.name === "a") {
         key.preventDefault()
         store.answerPermission("always")
-      } else if (key.name === "n" || key.name === "escape") {
+      } else if (key.name === "n") {
         key.preventDefault()
         store.answerPermission("deny")
+      } else if (key.name === "escape") {
+        key.preventDefault()
+        // Esc during a permission prompt stops the turn, not just this one
+        // prompt — otherwise a model that keeps calling tools can outlast esc.
+        store.answerPermission("deny")
+        controller?.abort()
+        store.showToast("permission denied · stopped", "info")
       }
       return
     }
@@ -1826,13 +1845,6 @@ export function App() {
         scrollTranscriptBy(3)
         return
       }
-    }
-
-    if (key.name === "escape" && busy()) {
-      key.preventDefault()
-      store.setInterruptIndex(0)
-      store.setInterruptMenu(true)
-      return
     }
 
     // Menu keys apply to the chat prompt, not the model picker, and stay

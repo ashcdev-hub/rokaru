@@ -89,9 +89,11 @@ always visible: the prompt box border is coloured by mode, with a
 
 Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 Menus and panels stay usable while the agent is working: slash commands run
-immediately (plain prompts typed mid-turn are queued and sent when free), and
-panels float over the live chat and sidebar instead of replacing them — **esc**
-closes an open panel first.
+immediately (plain prompts typed mid-turn stay in the draft), and panels float
+over the live chat and sidebar instead of replacing them. While the agent is
+working, **esc** opens the interrupt chooser (**esc** again stops now) even if
+a panel is open; **esc** during a permission prompt denies it and stops the
+turn.
 
 | Command | Description |
 | --- | --- |
@@ -206,6 +208,7 @@ usage DB. Cloud prompts leave your machine for the selected provider. Run
 {
   "baseURL": "http://127.0.0.1:8000/v1",
   "inputHeight": 10,
+  "agent": { "thinkingTimeoutMs": 90000 },
   "sampling": { "temperature": 0.7, "topP": 0.95, "topK": 20, "maxTokens": 4096 },
   "web": { "enabled": false },
   "sandbox": { "network": false },
@@ -227,7 +230,12 @@ usage DB. Cloud prompts leave your machine for the selected provider. Run
 ```
 
 `sampling` sets defaults for every model; override per model by id under
-`modelSampling`. `repetitionPenalty` above `1.0` helps models that loop. The
+`modelSampling`. `repetitionPenalty` above `1.0` helps models that loop.
+`agent.thinkingTimeoutMs` bounds how long a stream may spend thinking before
+its first visible reply or tool call (reasoning doesn't extend it): on expiry
+the stream is cut off and the model is asked to answer now, up to twice per
+turn, after which the turn stops with a notice. Raise it for slow deliberating
+models, or set `0` to disable. The
 `omlx` block tunes warm-up, prefill progress and token counting. The `cloud`
 block lists OpenAI-compatible models for the startup picker; you can add entries
 from the startup form, or edit them here. The form stores the key in the macOS

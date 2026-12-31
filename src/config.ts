@@ -150,9 +150,17 @@ export interface OmlxConfig {
   embeddings: boolean
 }
 
+export interface AgentConfig {
+  // Max ms a stream may spend thinking (reasoning/prefill) before its first
+  // visible content or tool call. On expiry the stream is aborted and the
+  // model is asked to answer now (retried, then the turn stops). 0 = off.
+  thinkingTimeoutMs: number
+}
+
 export interface RokaruConfig {
   baseURL: string
   systemPrompt: string
+  agent: AgentConfig
   // Fixed height of the prompt box, in text rows (excluding the border).
   inputHeight: number
   sampling: SamplingConfig
@@ -190,6 +198,9 @@ export const DEFAULT_SYSTEM_PROMPT = [
 export const DEFAULT_CONFIG: RokaruConfig = {
   baseURL: "http://127.0.0.1:8000/v1",
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
+  agent: {
+    thinkingTimeoutMs: 90_000,
+  },
   inputHeight: 10,
   sampling: {
     temperature: 0.7,
@@ -285,6 +296,7 @@ function mergeConfig(partial: Partial<RokaruConfig>): RokaruConfig {
   return {
     baseURL: partial.baseURL ?? DEFAULT_CONFIG.baseURL,
     systemPrompt: partial.systemPrompt ?? DEFAULT_CONFIG.systemPrompt,
+    agent: { ...DEFAULT_CONFIG.agent, ...(partial.agent ?? {}) },
     inputHeight: partial.inputHeight ?? DEFAULT_CONFIG.inputHeight,
     sampling: { ...DEFAULT_CONFIG.sampling, ...(partial.sampling ?? {}) },
     modelSampling: { ...DEFAULT_CONFIG.modelSampling, ...(partial.modelSampling ?? {}) },

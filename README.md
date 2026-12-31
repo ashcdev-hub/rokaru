@@ -2,7 +2,7 @@
   <img src="assets/rokaru.png" alt="rokaru" width="420">
 </p>
 
-<h3 align="center">A local-first CLI for <a href="https://github.com/jundot/omlx">oMLX</a></h3>
+<h3 align="center">A local-first TUI for <a href="https://github.com/jundot/omlx">oMLX</a></h3>
 
 <p align="center">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS-black?style=flat-square">
@@ -11,8 +11,7 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat-square">
 </p>
 
-rokaru is a local-first TUI that turns a model served by **oMLX** — or an
-explicitly configured OpenAI-compatible cloud model — into a coding agent. It
+Rokaru turns a model served by **oMLX** into a privacy focused coding interface. It
 reads and edits files, runs commands and plans work.
 
 ## Highlights

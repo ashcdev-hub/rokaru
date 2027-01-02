@@ -33,8 +33,8 @@ reads and edits files, runs commands and plans work.
   to inspect commands, output and diffs, or press `ctrl+o` to expand all tools.
   Errors stay visible. Horizontal task meters update in place as the agent
   reports progress. A dot marks active tasks without a measurable total.
-- **Inline images.** Ghostty can display screenshots, renders, attachments and
-  MCP images directly in chat. Click an image to enlarge it or its caption to
+- **Inline images.** Preview screenshots, renders, attachments and images from
+  MCP tools directly in chat. Click an image to enlarge it or its caption to
   collapse it. For local `view_image` results, macOS also offers Preview,
   Finder and Copy path. Ask for a preview-only comparison of two local files
   to see them side by side when space allows. `previewOnly` keeps the image
@@ -76,6 +76,14 @@ OpenAI-compatible model:
 cd ~/some/project
 rokaru
 ```
+
+## Terminal compatibility
+
+Rokaru automatically detects your terminal's graphics capabilities. It uses
+the Kitty Graphics Protocol in compatible terminals such as Ghostty and Kitty.
+Rokaru also supports Sixel when
+the terminal reports its pixel dimensions. In tmux or when neither protocol
+is available, previews use lower-resolution coloured Unicode blocks.
 
 ## Modes
 

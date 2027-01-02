@@ -138,12 +138,6 @@ export function InputBox(props: {
     if (!ref) return
     const raw = ref.plainText
     const text = expandPasteBlocks(raw).replace(/\[Image \d+\]/g, "").trim()
-    // Busy: slash commands still run (menus stay usable mid-turn); anything
-    // else is silently dropped and the draft stays untouched.
-    if (busy() && !text.startsWith("/")) {
-      showToast("busy — esc to interrupt · text kept in draft", "warn")
-      return
-    }
     const images = liveImageBlocks(raw)
     if (text.length === 0 && images.length === 0) return
     ref.clear()
@@ -231,7 +225,7 @@ export function InputBox(props: {
         focused={props.focused ?? true}
         flexGrow={1}
         height={rows()}
-        placeholder={busy() ? "working… (esc to abort)" : ""}
+        placeholder={busy() ? "working… enter to queue · esc to interrupt" : ""}
         keyBindings={bindings}
         onSubmit={submit}
         onContentChange={() => track(ref?.plainText ?? "")}

@@ -34,7 +34,7 @@ const checks: [string, boolean][] = [
   ["older turn stays expanded", frame.includes("OLDER-REPLY-VISIBLE")],
   ["newest turn is expanded", frame.includes("NEWEST-REPLY-VISIBLE")],
   ["no collapsed turn summary", !frame.includes("you → agent") && !frame.includes("click to expand")],
-  ["read-only tool group stays a one-line summary", frame.includes("2 read-only calls")],
+  ["read-only calls grouped by activity", frame.includes("Explored 1 file, 1 search") && !frame.includes("a.ts:1:foo")],
   ["no full-width separator", !frame.includes("━")],
 ]
 setup.renderer.destroy()

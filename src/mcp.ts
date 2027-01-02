@@ -154,12 +154,17 @@ export class McpClient {
     return Array.isArray(result?.tools) ? result.tools : []
   }
 
-  async callTool(name: string, args: unknown, signal?: AbortSignal): Promise<string> {
+  async callTool(name: string, args: unknown, signal?: AbortSignal, preview?: (url: string) => void): Promise<string> {
     const result = await this.request("tools/call", { name, arguments: args ?? {} }, CALL_TIMEOUT_MS, signal)
     const parts: string[] = []
     if (Array.isArray(result?.content)) {
       for (const item of result.content) {
-        if (item?.type === "text" && typeof item.text === "string") parts.push(item.text)
+        if (item?.type === "image") {
+          if (typeof item.data === "string" && item.data.length <= 16 * 1024 * 1024 && /^image\/(png|jpeg|webp|gif)$/.test(item.mimeType)) {
+            preview?.(`data:${item.mimeType};base64,${item.data}`)
+            parts.push("[image returned]")
+          } else parts.push("[unsupported or oversized image]")
+        } else if (item?.type === "text" && typeof item.text === "string") parts.push(item.text)
         else if (typeof item?.text === "string") parts.push(item.text)
         else parts.push(JSON.stringify(item))
       }
@@ -223,7 +228,7 @@ export async function connectServer(
         destructive: !readOnly,
         parameters: parameters ?? { type: "object", properties: {} },
         async run(args, ctx) {
-          return client.callTool(remote.name, args, ctx.signal)
+          return client.callTool(remote.name, args, ctx.signal, ctx.onPreview)
         },
       }
     })

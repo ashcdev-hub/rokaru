@@ -116,7 +116,8 @@ function systemPrompt(config: RokaruConfig, planMode: boolean, workspace: string
   // Order matters for oMLX's prefix cache: keep the large, stable content first
   // and the volatile mode clause last, so toggling plan/build only changes the
   // tail of the prompt rather than invalidating the cached prefix.
-  return config.systemPrompt + web + ask + project + mode + skillsText
+  const updates = "\nFor substantial work, briefly state your next step, track short task labels with todo_write, and report meaningful findings rather than narrating tool calls. Finish with the outcome and checks. Show generated images, screenshots and renders saved to disk with view_image(previewOnly=true) unless already displayed."
+  return config.systemPrompt + updates + web + ask + project + mode + skillsText
 }
 
 export interface Attachment {
@@ -135,6 +136,7 @@ export interface TurnOptions {
   workspace: string
   signal: AbortSignal
   attachments?: Attachment[]
+  takeFollowUp?: () => { text: string; images?: Attachment[] } | undefined
   // The invocable skills advertised to the model this turn.
   skills: Skill[]
 }
@@ -542,15 +544,7 @@ async function runSubagent(options: TurnOptions, prompt: string): Promise<string
   return "(subagent stopped after too many rounds)"
 }
 
-export async function runTurn(options: TurnOptions, userText: string): Promise<void> {
-  const { config } = options
-  const turnStart = performance.now()
-  softStop = false
-  questionDismissed = false
-  store.setTurnStartedAt(turnStart)
-  store.setTurnRound(0)
-  store.setActiveTools(0)
-  const attachments = options.attachments ?? []
+function appendRequest(userText: string, attachments: Attachment[] = []) {
   if (attachments.length > 0) {
     const parts: ContentPart[] = []
     if (userText.trim().length > 0) parts.push({ type: "text", text: userText })
@@ -561,7 +555,18 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
   } else {
     history.push({ role: "user", content: userText })
   }
-  store.addUserMessage(userText, attachments.map((a) => a.name))
+  store.addUserMessage(userText, attachments.map((a) => a.name), attachments.map((a) => a.dataUrl))
+}
+
+export async function runTurn(options: TurnOptions, userText: string): Promise<void> {
+  const { config } = options
+  const turnStart = performance.now()
+  softStop = false
+  questionDismissed = false
+  store.setTurnStartedAt(turnStart)
+  store.setTurnRound(0)
+  store.setActiveTools(0)
+  appendRequest(userText, options.attachments)
   store.setError(undefined)
 
   const baseCtx = {
@@ -744,6 +749,7 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
     options.signal.addEventListener("abort", onTurnAbort, { once: true })
     store.registerToolCancel(call.id, () => callAbort.abort())
     try {
+    const previews: string[] = []
     const callCtx = {
       ...baseCtx,
       signal: callAbort.signal,
@@ -752,6 +758,9 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
           store.updateToolPart(assistantId, call.id, {
             diff: diff.map((line) => ({ ...line, text: redactSecrets(line.text) })),
           }),
+        onPreview: (url: string) => {
+          if (store.transcriptOptions().inlineImages !== "off" && previews.length < 8 && previews.reduce((n, item) => n + item.length, url.length) <= 32 * 1024 * 1024) previews.push(url)
+        },
         onImage: (dataUrl: string) => {
           const list = callImages.get(call.id) ?? []
           list.push(dataUrl)
@@ -762,8 +771,9 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
       const result = capResult(redactSecrets(await tool.run(parseArgs(call.args), callCtx)))
       if (tool.name === "write_file" || tool.name === "edit_file" || tool.name === "replace_in_files") modified = true
       store.updateToolPart(assistantId, call.id, {
-        status: "ok",
+        status: (tool.name === "bash" && /^exit (?!0\n)/.test(result)) || (tool.name.startsWith("mcp__") && result.startsWith("error:")) ? "error" : "ok",
         result,
+        previews: previews.length ? previews : undefined,
         live: false,
         durationMs: performance.now() - startedAt,
       })
@@ -822,6 +832,11 @@ export async function runTurn(options: TurnOptions, userText: string): Promise<v
         store.setStatus("idle")
         store.setStatusDetail("")
         return
+      }
+      // Only steer after the entire preceding tool batch has matching results.
+      if (round > 1 && !options.signal.aborted) {
+        const next = options.takeFollowUp?.()
+        if (next) appendRequest(next.text, next.images)
       }
       store.setStatus("thinking")
       store.setStatusDetail("prefill")

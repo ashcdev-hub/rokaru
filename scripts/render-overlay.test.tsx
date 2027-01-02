@@ -13,7 +13,7 @@ store.setModel("Ornith-1.5-35B-A3B-oQ6e-fixed-mtp")
 store.setModelLimit(131072)
 setCurrentTheme("onyx")
 
-// --- Busy: slash commands submit mid-turn, plain text stays in the draft ---
+// --- Busy: slash commands submit immediately, plain text reaches the app queue ---
 store.setStatus("streaming")
 const submitted: string[] = []
 let handle: InputHandle | undefined
@@ -40,13 +40,14 @@ handle?.setText("hello draft")
 await busy.flush()
 await (busy as any).mockInput.pressEnter()
 await busy.flush()
-const plainWhileBusyHeld = !submitted.includes("hello draft") && (handle?.getText() ?? "") === "hello draft"
+const plainWhileBusyQueued = submitted.at(-1) === "hello draft" && handle?.getText() === ""
+handle?.setText("idle message")
 
 store.setStatus("idle")
 await busy.flush()
 await (busy as any).mockInput.pressEnter()
 await busy.flush()
-const plainWhenIdle = submitted.includes("hello draft")
+const plainWhenIdle = submitted.at(-1) === "idle message"
 busy.renderer.destroy()
 store.setInputValue("")
 
@@ -125,7 +126,7 @@ store.setSwitchingModel(false)
 
 const checks: [string, boolean][] = [
   ["slash command submits while busy", slashWhileBusy],
-  ["plain text stays in draft while busy", plainWhileBusyHeld],
+  ["busy follow-up reaches queue and clears draft", plainWhileBusyQueued],
   ["plain text submits when idle", plainWhenIdle],
   ["theme panel overlays chat", themeOverlay],
   ["chat + streaming state visible around theme panel", chatAroundTheme],

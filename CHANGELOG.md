@@ -3,6 +3,26 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.23.0] - 2027-01-02
+
+### Added
+
+- Inline image previews, galleries and before/after comparisons. `view_image`
+  accepts `previewOnly` and `compareWith` for local images. Recent previews
+  can be restored from saved sessions, subject to size limits.
+- Horizontal task meters with per-turn history, optional subtask counts and
+  blocked or failed states. Multi-operation turns show a summary.
+- `/sidebar`, `/queue`, `/queue clear` and a clickable **Jump to latest** link.
+
+### Changed
+
+- Tool output starts collapsed. Related calls share one line; click to inspect
+  details or use `ctrl+o` for all tools. Failures remain visible by default.
+- Enter during a turn queues follow-ups and attachments for the next model
+  round or turn. Stopping manually discards pending follow-ups.
+- The sidebar opens by default at 80 columns instead of 120. New `ui` options
+  control grouping, expansion, timings, error details, previews and meters.
+
 ## [0.22.4] - 2026-12-31
 
 ### Fixed

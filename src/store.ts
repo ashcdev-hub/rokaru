@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import type { UiConfig } from "./config"
 import { EMPTY_METRICS, type TurnMetrics } from "./metrics"
 import { sanitizeTerminalText } from "./sanitize"
 import type { HealthInfo, ModelInfo, ModelStatus } from "./omlx"
@@ -21,6 +22,9 @@ export type Part =
       diff?: { kind: "add" | "del" | "ctx"; text: string }[]
       durationMs?: number
       expanded?: boolean
+      groupExpanded?: boolean
+      previews?: string[]
+      runningSince?: number
       // True while partial output is still streaming in (e.g. a long bash run).
       live?: boolean
     }
@@ -30,6 +34,7 @@ export interface UIMessage {
   role: "user" | "assistant" | "info"
   parts: Part[]
   images?: string[]
+  previews?: string[]
   thinkingMs?: number
   thinkingExpanded?: boolean
   // Per-turn metadata (wall-clock start, duration, output tokens).
@@ -74,7 +79,8 @@ export const [models, setModels] = createSignal<ModelInfo[]>([])
 export const [modelLimit, setModelLimit] = createSignal(0)
 export const [error, setError] = createSignal<string | undefined>(undefined)
 export const [showReasoning, setShowReasoning] = createSignal(false)
-export const [expandTools, setExpandTools] = createSignal(true)
+export const [expandTools, setExpandTools] = createSignal(false)
+export const [transcriptOptions, setTranscriptOptions] = createSignal<Partial<UiConfig>>({})
 export const [inputValue, setInputValue] = createSignal("")
 export const [menuIndex, setMenuIndex] = createSignal(0)
 export const [mentionIndex, setMentionIndex] = createSignal(0)
@@ -205,7 +211,9 @@ export const [themeDraft, setThemeDraft] = createSignal<Theme | undefined>(undef
 
 export interface TodoItem {
   content: string
-  status: "pending" | "in_progress" | "completed"
+  status: "pending" | "in_progress" | "completed" | "blocked" | "failed"
+  done?: number
+  total?: number
 }
 
 export const [todos, setTodos] = createSignal<TodoItem[]>([])
@@ -416,11 +424,40 @@ export function expandPasteBlocks(text: string): string {
   return out
 }
 
-export function addUserMessage(text: string, images?: string[]): void {
+// Keep a bounded set of recent transcript images. Model history has its own lifecycle.
+export function limitPreviews(list: UIMessage[]): UIMessage[] {
+  let remaining = 32 * 1024 * 1024
+  let count = 24
+  const keep = (urls?: string[]) => {
+    if (!urls?.length) return urls
+    const size = urls.reduce((sum, url) => sum + url.length, 0)
+    if (urls.length > count || size > remaining) return undefined
+    remaining -= size
+    count -= urls.length
+    return urls
+  }
+  const result = list.slice()
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]
+    let parts = m.parts
+    for (let j = parts.length - 1; j >= 0; j--) {
+      const p = parts[j]
+      if (p.kind !== "tool" || !p.previews || keep(p.previews)) continue
+      if (parts === m.parts) parts = parts.slice()
+      parts[j] = { ...p, previews: undefined }
+    }
+    const previews = keep(m.previews)
+    if (parts !== m.parts || previews !== m.previews) result[i] = { ...m, parts, previews }
+  }
+  return result
+}
+
+export function addUserMessage(text: string, images?: string[], previews?: string[]): void {
   setMessages((prev) => [
     ...prev,
-    { id: nextId("user"), role: "user", parts: [{ kind: "text", text: sanitizeTerminalText(text) }], images },
+    { id: nextId("user"), role: "user", parts: [{ kind: "text", text: sanitizeTerminalText(text) }], images, previews: transcriptOptions().inlineImages === "off" ? undefined : previews, startedAt: Date.now() },
   ])
+  if (previews?.length) setMessages(limitPreviews)
 }
 
 export function addInfoMessage(text: string): void {
@@ -432,7 +469,7 @@ export function addInfoMessage(text: string): void {
 
 export function startAssistantMessage(): string {
   const id = nextId("asst")
-  setMessages((prev) => [...prev, { id, role: "assistant", parts: [] }])
+  setMessages((prev) => [...prev, { id, role: "assistant", parts: [], startedAt: Date.now() }])
   return id
 }
 
@@ -527,10 +564,12 @@ function cleanToolPatch(patch: ToolPatch): ToolPatch {
 
 export function updateToolPart(id: string, toolId: string, patch: ToolPatch): void {
   const clean = cleanToolPatch(patch)
+  if (patch.status === "running") clean.runningSince = Date.now()
   patchMessage(id, (m) => ({
     ...m,
     parts: m.parts.map((p) => (p.kind === "tool" && p.id === toolId ? { ...p, ...clean } : p)),
   }))
+  if (clean.previews?.length) setMessages(limitPreviews)
 }
 
 export function toggleToolExpanded(messageId: string, toolId: string): void {

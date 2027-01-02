@@ -29,12 +29,16 @@ reads and edits files, runs commands and plans work.
 - **Resumable sessions.** Transcripts are saved per working directory and can be resumed with `/sessions`; secrets are redacted at rest. Set `sessions.persist: false` for a RAM-only session.
 - **Self-tuning.** A private, content-free scorecard learns which model works
   best per task and suggests better choices.
-- **Readable session screen.** Turns and tool calls stay expanded (back-to-back
-  read-only calls fold into one summary line; `ctrl+o` toggles expansion), with
-  native markdown and diff rendering. The sidebar keeps colour-coded health
-  values — the context meter, TTFT and TPS change colour as they degrade — and
-  auto-hides below 120 columns (`ctrl+b` toggles it). The `question` tool
-  accepts custom answers in both single- and multi-select.
+- **Compact conversations.** Related tool calls share a summary line. Click
+  to inspect commands, output and diffs, or press `ctrl+o` to expand all tools.
+  Errors stay visible. Horizontal task meters update in place as the agent
+  reports progress. A dot marks active tasks without a measurable total.
+- **Inline images.** Ghostty can display screenshots, renders, attachments and
+  MCP images directly in chat. Click an image to enlarge it or its caption to
+  collapse it. For local `view_image` results, macOS also offers Preview,
+  Finder and Copy path. Ask for a preview-only comparison of two local files
+  to see them side by side when space allows. `previewOnly` keeps the image
+  out of model input; saved sessions may still contain recent previews.
 
 ## Quick start
 
@@ -88,8 +92,10 @@ always visible: the prompt box border is coloured by mode, with a
 
 Type `/` for a menu (**Tab** completes) or **Ctrl+P** for the palette.
 Menus and panels stay usable while the agent is working: slash commands run
-immediately (plain prompts typed mid-turn stay in the draft), and panels float
-over the live chat and sidebar instead of replacing them. While the agent is
+immediately, and panels float over the live chat and sidebar. Press **Enter**
+to queue a follow-up, including attachments. The agent takes one follow-up
+after the current tool batch or starts a new turn if the reply finishes.
+Stopping manually clears pending follow-ups. While the agent is
 working, **esc** opens the interrupt chooser (**esc** again stops now) even if
 a panel is open; **esc** during a permission prompt denies it and stops the
 turn.
@@ -99,6 +105,8 @@ turn.
 | `/model [name]` | Switch model mid-session: local models are re-fetched from oMLX (only chat-capable ones are listed), configured cloud models are listed alongside them, and `＋ add cloud model` saves a new one on the spot. |
 | `/plan` · `/build` | Toggle read-only planning / full editing. |
 | `/image <path>` | Insert an image as an inline `[Image N]` tag at the cursor. Dragging an image file onto the terminal does the same. |
+| `/sidebar` | Toggle the sidebar (`ctrl+b`). It opens by default at 80 columns or wider and needs at least 72 columns. |
+| `/queue` · `/queue clear` | Review or discard pending follow-ups. |
 | `/compact` | Summarise the conversation to reclaim context. |
 | `/undo` · `/redo` | Revert / re-apply the model's last file edit. |
 | `/changes` | Review the files changed this session and revert one. |
@@ -224,7 +232,12 @@ usage DB. Cloud prompts leave your machine for the selected provider. Run
     ]
   },
   "sessions": { "persist": true, "maxPerProject": 50, "maxAgeDays": 0 },
-  "ui": { "reduceMotion": false, "highContrast": false, "theme": "onyx" }
+  "ui": {
+    "reduceMotion": false, "highContrast": false, "theme": "onyx",
+    "compactOperations": true, "groupOperations": true,
+    "inlineProgress": true, "inlineImages": "auto",
+    "showOperationDuration": true, "autoExpandErrors": true
+  }
 }
 ```
 

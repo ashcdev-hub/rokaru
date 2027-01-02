@@ -18,7 +18,8 @@ store.setMetrics({
 store.setContextPercent(16.3)
 store.setPromptTokens(21400)
 
-store.addUserMessage("what colours are in this image?", ["vision-test.png"])
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+store.addUserMessage("what colours are in this image?", ["vision-test.png"], [png])
 const id = store.startAssistantMessage()
 store.appendText(id, "text", "It is a red square with a blue square in the top-left.")
 
@@ -38,7 +39,7 @@ const frame = setup.captureCharFrame()
 console.log(frame)
 
 const checks: [string, boolean][] = [
-  ["user image chip", frame.includes("vision-test.png") && !frame.includes("🖼")],
+  ["decoded image and caption", frame.includes("vision-test.png · 1×1") && !frame.includes("base64")],
   ["inline [Image 1] token in box", frame.includes("[Image 1]")],
   ["no raw paperclip dump", !frame.includes("📎")],
 ]

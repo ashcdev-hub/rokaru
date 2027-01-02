@@ -88,7 +88,7 @@ export type Phase = "provider" | "loading" | "pick" | "cloud-pick" | "cloud-form
 export function App() {
   const renderer = useRenderer()
   const dims = useTerminalDimensions()
-  const [userSidebar, setUserSidebar] = createSignal(true)
+  const [userSidebar, setUserSidebar] = createSignal<boolean>()
   const [phase, setPhase] = createSignal<Phase>("provider")
   const [loadError, setLoadError] = createSignal<string>("")
   let controller: AbortController | undefined
@@ -100,14 +100,27 @@ export function App() {
   clearProxyEnv()
   const workspace = process.env.ROKARU_WORKSPACE || process.cwd()
 
-  // The sidebar hides below a wider threshold (120 cols) and can be toggled with ctrl+b.
+  // A manual toggle overrides automatic hiding until the pane can no longer fit.
   createEffect(() => {
-    const wide = (dims()?.width ?? 80) >= 120
-    store.setSidebarVisible(userSidebar() && wide)
+    const width = dims()?.width ?? 80
+    store.setSidebarVisible(width >= 72 && (userSidebar() ?? width >= 80))
   })
+  const toggleSidebar = () => {
+    if (dims().width < 72) return store.showToast("sidebar needs at least 72 columns", "warn")
+    setUserSidebar(!store.sidebarVisible())
+  }
 
   let inputHandle: InputHandle | undefined
-  let queued: string | undefined
+  const queued: { text: string; images?: store.PendingImage[] }[] = []
+  const drainQueue = () => {
+    if (busy() || controller) return
+    if (store.status() === "error") {
+      if (queued.length) store.showToast("queue paused · /queue to review", "warn")
+      return
+    }
+    const next = queued.shift()
+    if (next) send(next.text, next.images)
+  }
   // Bumps on every model selection so an older ensureResident run bails out
   // instead of unloading a model a newer selection just loaded.
   let switchGen = 0
@@ -128,6 +141,8 @@ export function App() {
   // Resolve UI preferences before the first render so reduce-motion/contrast
   // take effect on the startup screen too.
   store.setReduceMotion(config.ui.reduceMotion || noColour())
+  store.setTranscriptOptions(config.ui)
+  store.setExpandTools(config.ui.compactOperations === false)
   if (config.ui.highContrast || noColour()) {
     setCurrentTheme("contrast")
   } else {
@@ -492,6 +507,14 @@ export function App() {
     config,
     workspace,
     signal,
+    takeFollowUp: () => {
+      const next = queued.shift()
+      if (next) {
+        sentHistory.push(next.text)
+        historyIndex = sentHistory.length
+      }
+      return next
+    },
     skills: invocableSkills(store.skillList()),
   })
 
@@ -520,6 +543,8 @@ export function App() {
         "  /find <text>    search the conversation",
         "  /sessions       resume a saved session in this directory",
         "  /clear          start a new session (keeps the old one on disk)",
+        "  /sidebar        toggle sidebar (ctrl+b)",
+        "  /queue          inspect follow-ups · /queue clear to discard",
         "  /new            start a new session (keeps the old one on disk)",
         "  /help           show this list",
         "  /mcp            enable/disable MCP servers (all or each)",
@@ -558,6 +583,8 @@ export function App() {
   }
 
   const newConversation = (message: string) => {
+    if (busy()) return store.showToast("stop the current turn before starting a new session", "warn")
+    queued.length = 0
     flushSession()
     store.resetSession()
     resetHistory()
@@ -643,7 +670,7 @@ export function App() {
     navigating = false
     lastRecalled = ""
     replaceHistory(snapshot.history)
-    store.setMessages(snapshot.messages)
+    store.setMessages(store.limitPreviews(snapshot.messages))
     store.adoptIdSeq(snapshot.messages)
     store.setMode(snapshot.mode)
     activeCloud = cloudResume
@@ -654,6 +681,7 @@ export function App() {
     store.setPromptTokens(snapshot.promptTokens)
     store.setContextPercent(snapshot.contextPercent)
     store.setMetrics(snapshot.metrics)
+    queued.length = 0
     store.setTodos(snapshot.todos)
     store.setNetworkEnabled(snapshot.networkEnabled === true)
 
@@ -729,8 +757,10 @@ export function App() {
     scrollTranscriptToBottom()
     controller = new AbortController()
     void retryLastTurn(options(controller.signal)).finally(() => {
+      if (controller?.signal.aborted) queued.length = 0
       controller = undefined
       persistSession()
+      drainQueue()
     })
   }
 
@@ -740,9 +770,10 @@ export function App() {
   const resolveInterrupt = (choice: number) => {
     store.setInterruptMenu(false)
     if (choice === 0) {
-      queued = undefined
+      queued.length = 0
       controller?.abort()
     } else if (choice === 1) {
+      queued.length = 0
       requestSoftStop()
       store.showToast("will stop after the current step", "info")
     }
@@ -821,6 +852,13 @@ export function App() {
     }
     store.recordCommand(spec.name)
     switch (spec.name) {
+      case "sidebar":
+        toggleSidebar()
+        return
+      case "queue":
+        if (arg === "clear") queued.length = 0
+        store.showToast(queued.length ? queued.map((q, i) => `${i + 1}. ${q.text.slice(0, 60)}${q.images?.length ? ` (${q.images.length} images)` : ""}`).join(" · ") : "queue empty", "info")
+        return
       case "model": {
         if (arg.length > 0) {
           const resolved = resolveModelArgument(arg, store.models(), cloudModels())
@@ -1023,6 +1061,7 @@ export function App() {
           store.setStatus("idle")
           store.setStatusDetail("")
           persistSession()
+          drainQueue()
         })
         return
       }
@@ -1133,7 +1172,7 @@ export function App() {
       shortcut: "ctrl+b",
       run: () => {
         store.setPalette(false)
-        setUserSidebar(!userSidebar())
+        toggleSidebar()
       },
     },
     {
@@ -1317,6 +1356,7 @@ export function App() {
     lastRecalled = ""
     controller = new AbortController()
     void runTurn({ ...options(controller.signal), attachments }, text).finally(() => {
+      if (controller?.signal.aborted) queued.length = 0
       controller = undefined
       persistSession()
       const category = learning.lastCategory()
@@ -1327,11 +1367,7 @@ export function App() {
           store.showToast(`tune: ${pick.model} scores better for ${learning.CATEGORY_LABELS[category]} · /tune`, "info")
         }
       }
-      if (queued !== undefined) {
-        const next = queued
-        queued = undefined
-        queueMicrotask(() => submit(next))
-      }
+      drainQueue()
     })
   }
 
@@ -1343,9 +1379,10 @@ export function App() {
       runCommand(full)
       return
     }
-    if (busy()) {
-      queued = full
-      store.showToast("queued — will send when the model is free", "info")
+    if (busy() || controller) {
+      queued.push({ text: full, images: images ?? store.pendingImages() })
+      store.clearPendingImages()
+      store.showToast(`Queued ${queued.length} · ${full.slice(0, 50) || "image"} · /queue`, "info")
       return
     }
     send(full, images)
@@ -1427,7 +1464,7 @@ export function App() {
 
     if (key.ctrl && key.name === "b") {
       key.preventDefault()
-      setUserSidebar((value) => !value)
+      toggleSidebar()
       return
     }
 

@@ -92,6 +92,12 @@ export interface LearningConfig {
 }
 
 export interface UiConfig {
+  compactOperations?: boolean
+  groupOperations?: boolean
+  inlineProgress?: boolean
+  inlineImages?: "auto" | "off"
+  showOperationDuration?: boolean
+  autoExpandErrors?: boolean
   // Disable animations (rain, fades, spinners, pulses). Useful on SSH/tmux,
   // low-power terminals, or for a reduced-motion preference. Also enabled by
   // the NO_COLOR env var.

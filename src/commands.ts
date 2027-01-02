@@ -8,6 +8,8 @@ export const COMMANDS: CommandSpec[] = [
   { name: "plan", description: "read-only planning mode (toggle with /build)" },
   { name: "build", description: "full editing mode" },
   { name: "image", description: "attach an image file to your next message" },
+  { name: "sidebar", description: "show or hide the sidebar (ctrl+b)" },
+  { name: "queue", description: "show follow-ups or /queue clear" },
   { name: "compact", description: "summarise the conversation to free context" },
   { name: "undo", description: "revert the model's last file edit (see /undo list)" },
   { name: "redo", description: "re-apply the last undone edit" },

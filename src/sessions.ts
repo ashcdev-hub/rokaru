@@ -226,13 +226,19 @@ function deriveTitle(messages: UIMessage[]): string {
   return text.length > 0 ? redactSecrets(text) : "untitled session"
 }
 
+function savedPreviews(list?: string[]) {
+  return Array.isArray(list) ? list.slice(0, 8).filter(url => typeof url === "string" && url.length <= MAX_IMAGE_CHARS && url.startsWith("data:image/")) : undefined
+}
+
 function redactMessage(message: UIMessage): UIMessage {
   return {
     ...message,
+    previews: savedPreviews(message.previews),
     parts: message.parts.map((part) => {
       if (part.kind !== "tool") return { ...part, text: sanitizeTerminalText(redactSecrets(part.text)) }
       return {
         ...part,
+        previews: savedPreviews(part.previews),
         args: sanitizeTerminalText(redactSecrets(part.args)),
         result: sanitizeTerminalText(redactSecrets(part.result)),
         diff: part.diff?.map((line) => ({ ...line, text: sanitizeTerminalText(redactSecrets(line.text)) })),
@@ -246,10 +252,12 @@ function redactMessage(message: UIMessage): UIMessage {
 function normalizeMessage(message: UIMessage): UIMessage {
   return {
     ...message,
+    previews: savedPreviews(message.previews),
     parts: message.parts.map((part) =>
       part.kind === "tool"
         ? {
             ...part,
+            previews: savedPreviews(part.previews),
             args: sanitizeTerminalText(part.args),
             result: sanitizeTerminalText(part.result),
             diff: part.diff?.map((line) => ({ ...line, text: sanitizeTerminalText(line.text) })),
@@ -359,7 +367,7 @@ function readSnapshot(dir: string, expectedId: string): SessionSnapshot | undefi
               Boolean(todo) &&
               typeof todo === "object" &&
               typeof (todo as TodoItem).content === "string" &&
-              ["pending", "in_progress", "completed"].includes((todo as TodoItem).status),
+              ["pending", "in_progress", "completed", "blocked", "failed"].includes((todo as TodoItem).status),
           )
         : [],
       networkEnabled: parsed.networkEnabled === true,
@@ -444,7 +452,8 @@ export function writeSession(input: SessionWriteInput): SessionMeta | undefined 
   if (Buffer.byteLength(text) > MAX_SESSION_BYTES) {
     // Images dominate oversized snapshots; drop them first, then refuse
     // rather than write an unbounded file.
-    snapshot.messages = snapshot.messages.map((message) => ({ ...message, images: undefined }))
+    snapshot.messages = snapshot.messages.map((message) => ({ ...message, images: undefined, previews: undefined,
+      parts: message.parts.map(part => part.kind === "tool" ? { ...part, previews: undefined } : part) }))
     text = JSON.stringify(snapshot)
     if (Buffer.byteLength(text) > MAX_SESSION_BYTES) {
       throw new Error("session snapshot exceeds 64 MB")

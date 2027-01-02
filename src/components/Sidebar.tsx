@@ -273,7 +273,7 @@ export function Sidebar(props: { width?: number }) {
                         : getTheme().text
                   }
                 >
-                  {`${todo.status === "completed" ? "[✓]" : todo.status === "in_progress" ? "[•]" : "[ ]"} ${todo.content}`}
+                  {`${todo.status === "completed" ? "[✓]" : todo.status === "in_progress" ? "[•]" : todo.status === "pending" ? "[ ]" : `[${todo.status}]`} ${todo.content}`}
                 </text>
               )}
             </For>

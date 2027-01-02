@@ -3,6 +3,13 @@
 All notable changes to rokaru. Version is shown on the start screen and in the
 sidebar.
 
+## [0.23.1] - 2027-01-02
+
+### Changed
+
+- Clarified that Ghostty is optional and documented how inline images use
+  Kitty graphics, Sixel or coloured Unicode blocks depending on the terminal.
+
 ## [0.23.0] - 2027-01-02
 
 ### Added
